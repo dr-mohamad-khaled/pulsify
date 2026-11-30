@@ -5,7 +5,7 @@ set -u
 PKG=app.pulsify.v3
 OUT=c69
 mkdir -p $OUT
-shot() { timeout 30 adb exec-out screencap -p > "$OUT/$1.png" 2>/dev/null || true; }
+shot() { adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS > /dev/null 2>&1; timeout 30 adb exec-out screencap -p > "$OUT/$1.png" 2>/dev/null || true; }
 ui() { timeout 60 python3 ci/ui.py "$@" || true; }
 adb wait-for-device
 adb root > /dev/null 2>&1; sleep 3; adb wait-for-device
@@ -15,8 +15,12 @@ adb shell settings put global animator_duration_scale 0
 adb install -r -g pulsify-v3.apk > $OUT/install.txt 2>&1
 adb logcat -c
 # stream the log live, so if the device dies we still have its last words
-(adb logcat -v time > $OUT/live_logcat.txt 2>&1 &)
-(while true; do adb shell dumpsys meminfo $PKG 2>/dev/null | grep -m3 "TOTAL\|Graphics" >> $OUT/mem.txt; sleep 5; done &)
+adb logcat -v time > $OUT/live_logcat.txt 2>&1 &
+LCPID=$!
+# the emulator's own launcher sometimes hangs and leaves an "isn't responding" box over everything: keep closing it
+( while true; do adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS > /dev/null 2>&1; sleep 2; done ) &
+DLGPID=$!
+sleep 20
 adb shell am start -n $PKG/app.pulsify.MainActivity > /dev/null 2>&1; sleep 8
 shot i1_logo
 ui tap "Next"; sleep 5; shot i2_touch_a
@@ -55,3 +59,4 @@ timeout 60 adb logcat -d -s Pulsify:V AndroidRuntime:E > $OUT/pulsify.txt 2>/dev
 timeout 30 adb shell run-as $PKG cat files/last_crash.txt > $OUT/app_crash.txt 2>/dev/null || true
 timeout 30 adb shell run-as $PKG cat files/gl_notes.txt > $OUT/gl_notes.txt 2>/dev/null || true
 grep -c "FATAL EXCEPTION\|Fatal signal" $OUT/crash.txt > $OUT/crash_count.txt 2>/dev/null || true
+kill $LCPID $DLGPID 2>/dev/null; pkill -P $$ 2>/dev/null; true
