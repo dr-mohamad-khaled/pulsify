@@ -18,7 +18,7 @@ adb logcat -c
 adb logcat -v time > $OUT/live_logcat.txt 2>&1 &
 LCPID=$!
 # the emulator's own launcher sometimes hangs and leaves an "isn't responding" box over everything: keep closing it
-( while true; do adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS > /dev/null 2>&1; sleep 2; done ) &
+( while true; do adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS > /dev/null 2>&1; adb shell am force-stop com.google.android.apps.nexuslauncher > /dev/null 2>&1; sleep 3; done ) &
 DLGPID=$!
 sleep 20
 adb shell am start -n $PKG/app.pulsify.MainActivity > /dev/null 2>&1; sleep 8
