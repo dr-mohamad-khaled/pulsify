@@ -121,7 +121,7 @@ private val CAST = listOf(
     IntroPick(11, 0, 0, "Lost in Space", "thumbs/creature_11_0.jpg"),
     IntroPick(14, 0, 0, "Pharaohs", "thumbs/statue_0.jpg"),
     IntroPick(13, 0, 0, "Phantoms", "thumbs/shadow_0.jpg"),
-    IntroPick(0, 0, 3, "Liquids", "thumbs/sky_3.jpg"),
+    IntroPick(0, 0, 8, "Liquids", "thumbs/sky_8.jpg"),
 )
 
 /** Points the in-app preview at one pal (the draft; the live wallpaper is untouched). */
