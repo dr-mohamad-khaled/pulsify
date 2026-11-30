@@ -55,6 +55,7 @@ class DropScene : Creature {
     private var x = 0f; private var y = .2f; private var vx = 0f; private var vy = 0f; private var ax = 0f; private var ay = 0f
     private val d = FloatArray(M); private val dv = FloatArray(M)
     private val drops = ArrayList<Bead>()
+    private var quickSize = 0f
     private var battery = .6f; private var shown = .6f; private var charging = false; private var wasCharging = false; private var bonus = 0f; private var firstFrame = true
     private var t = 0f; private var held = false; private var fx = 0f; private var fy = 0f; private var downT = 0f; private var moved = 0f
     private var lookX = 0f; private var lookY = 0f; private var tlx = 0f; private var tly = 0f; private var lookT = 0f
@@ -157,9 +158,13 @@ class DropScene : Creature {
 
     private fun step(dt: Float, input: SceneInput) {
         t += dt; val L = L
-        battery = input.battery.coerceIn(0f, 1f); charging = input.charging
+        val nb = input.battery.coerceIn(0f, 1f)
+        // a real battery never jumps; a jump is a preview (Studio, intro): drain or refill in about a second
+        if (abs(nb - battery) > .2f) quickSize = 1.5f
+        quickSize = max(0f, quickSize - dt)
+        battery = nb; charging = input.charging
         if (firstFrame) { shown = battery; firstFrame = false; x = homeX * 2f * halfW; y = floor + .3f }
-        shown += (battery - shown) * min(1f, dt * (if (charging) .8f else .3f))
+        shown += (battery - shown) * min(1f, dt * (if (quickSize > 0f) 3f else if (charging) .8f else .3f))
         if (charging && !wasCharging) { pctT = t; expr = "happy"; exprT = 2f }
         wasCharging = charging
         bonus *= exp(-dt * .7f)

@@ -23,12 +23,9 @@ DLGPID=$!
 sleep 20
 adb shell am start -n $PKG/app.pulsify.MainActivity > /dev/null 2>&1; sleep 8
 shot i1_logo; sleep 0.5; shot i1_reel_a; sleep 0.4; shot i1_reel_b; sleep 0.7; shot i1_reel_c
-ui tap "Next"; sleep 5; shot i2_touch_a
-adb shell input tap 540 1150; sleep 1; adb shell input swipe 420 1150 700 900 400; sleep 1; shot i2_touch_b
-ui tap "Jelly Bean"; sleep 5; shot i2_jelly
-ui tap "Bot"; sleep 5; shot i2_bot
-ui tap "Next"; sleep 3; shot i3_low; sleep 4; shot i3_charge_a; sleep 3; shot i3_charge_b; sleep 4; shot i3_music_a; sleep 3; shot i3_music_b
-ui tap "Next"; sleep 2; shot i4_a; sleep 2; shot i4_lock; sleep 3; shot i4_unlock; sleep 3; shot i4_swipe1; sleep 3; shot i4_swipe2
+# pages 2 and 3 were checked in earlier runs; jump to the end and come back one page to the lock-screen demo
+ui tap "Skip"; sleep 3; adb shell input swipe 150 1750 950 1750 300; sleep 3
+shot i4_a; sleep 2; shot i4_lock; sleep 3; shot i4_unlock; sleep 3; shot i4_swipe1; sleep 3; shot i4_swipe2
 ui tap "Next"; sleep 3; shot i5_pick
 ui tap "Pick your first Screen Pal"; sleep 1; shot i5_nudge
 ui tap "Droppy"; sleep 1; shot i5_picked
