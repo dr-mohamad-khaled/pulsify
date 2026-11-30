@@ -33,11 +33,13 @@ fun LiveSky(
     interactive: Boolean = false,
     fpsCap: Int = 30,
     onLoop: (GlLoop) -> Unit = {},
+    /** Reuse an engine that outlives this view (the intro moves one engine between its pages). */
+    shared: GlLoop? = null,
 ) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val main = remember { Handler(Looper.getMainLooper()) }
-    val loop = remember {
+    val loop = shared ?: remember {
         GlLoop(context, provideInput = { input, dt -> Pulse.fillInput(input, dt, preview = true, parallax = 0f) }).also { l ->
             l.maxFps = 60
             l.fpsCap = fpsCap
@@ -70,7 +72,7 @@ fun LiveSky(
             lifecycle.removeObserver(obs)
             Pulse.audio.release()
             loop.setRunning(false)
-            loop.quit(waitMs = 300)
+            if (shared == null) loop.quit(waitMs = 300)
         }
     }
 

@@ -41,7 +41,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -88,7 +87,7 @@ import kotlin.random.Random
 
 /*
  * The intro: five pages on pure black.
- *  1. Screenpals: the logo springs in and a parrot lands under it.
+ *  1. Screenpals: the logo springs in over a fast reel of pals (a card a second) and a ring of the whole cast.
  *  2. Interactive: a phone with a real pal running in it (the same engine as the wallpaper). Touch it.
  *  3. Music and status: the same phone plays out low battery, charging, then a bot dancing to music.
  *  4. Super wallpapers: a statue on a lock screen; the phone wakes, unlocks, and every swipe flies the camera.
@@ -152,8 +151,21 @@ private fun clock(): Float {
     return t
 }
 
+/** The one engine every intro page shows (made once, moved between pages: no GL start-up per page). */
+private val LocalIntroLoop = androidx.compose.runtime.staticCompositionLocalOf<app.pulsify.engine.GlLoop?> { null }
+
 @Composable
 fun IntroScreen(onDone: (IntroPick) -> Unit) {
+    val ctx = LocalContext.current
+    val introLoop = remember {
+        app.pulsify.engine.GlLoop(ctx, provideInput = { input, dt -> app.pulsify.core.Pulse.fillInput(input, dt, preview = true, parallax = 0f) }).also { it.maxFps = 60; it.fpsCap = 0 }
+    }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { introLoop.setRunning(false); introLoop.quit(waitMs = 300) } }
+    androidx.compose.runtime.CompositionLocalProvider(LocalIntroLoop provides introLoop) { IntroPages(onDone) }
+}
+
+@Composable
+private fun IntroPages(onDone: (IntroPick) -> Unit) {
     val pager = rememberPagerState { PAGES.size }
     val scope = rememberCoroutineScope()
     var pick by remember { mutableStateOf<IntroPick?>(null) }
@@ -273,55 +285,113 @@ private fun Starfield(pos: Float, acc: Color) {
     }
 }
 
-// ------------------------------------------------------------------ 1: logo + parrot landing
+// ------------------------------------------------------------------ 1: the logo and a fast reel of pals
+private class ReelPal(val pic: String, val name: String, val acc: Color)
+private val REEL = listOf(
+    ReelPal("thumbs/creature_1_0.jpg", "Jelly Bean", Color(0xFFFF4F72)),
+    ReelPal("thumbs/creature_15_0.jpg", "Droppy", Color(0xFF6EC8FF)),
+    ReelPal("thumbs/creature_8_0.jpg", "Orbi", Color(0xFF5EF0D8)),
+    ReelPal("thumbs/statue_0.jpg", "Tutankhamun", AMB),
+    ReelPal("thumbs/creature_4.jpg", "Kiwi", Color(0xFF7BE08A)),
+    ReelPal("thumbs/creature_6_0.jpg", "Reaper", Color(0xFFB380FF)),
+    ReelPal("thumbs/sky_10.jpg", "Fireworks", Color(0xFFFF4FA8)),
+    ReelPal("thumbs/creature_5_1.jpg", "Crimson Betta", Color(0xFFFF5A5A)),
+    ReelPal("thumbs/creature_10.jpg", "Snowy", Color(0xFFFFB45C)),
+    ReelPal("thumbs/shadow_0.jpg", "Phantom", Color(0xFFFF2EC4)),
+    ReelPal("thumbs/creature_11_0.jpg", "Cosmo", Color(0xFF9DB8FF)),
+    ReelPal("thumbs/sky_8.jpg", "Liquid Fire", Color(0xFFFF7A2F)),
+    ReelPal("thumbs/creature_8_1.jpg", "Pixel", AMB),
+    ReelPal("thumbs/creature_15_1.jpg", "Honey Droppy", Color(0xFFFFB13B)),
+)
+private const val REEL_STEP = 1.05f
+
+private fun backOut(x: Float): Float { val c1 = 1.70158f; val c3 = c1 + 1f; val y = x - 1f; return 1f + c3 * y * y * y + c1 * y * y }
+private fun easeIn3(x: Float) = x * x * x
+
 @Composable
 private fun LogoStage(on: Boolean) {
     val t = clock()
-    val bird = asset("intro/parrot.png", 420)
-    val land = remember { Animatable(0f) }
+    val pics = REEL.map { asset(it.pic, 420) }
     val letters = remember { List(10) { Animatable(0f) } }
+    val start = remember(on) { floatArrayOf(-1f) }
     LaunchedEffect(on) {
-        if (on) {
-            letters.forEachIndexed { i, a -> launch { delay(i * 60L); a.animateTo(1f, spring(dampingRatio = .45f, stiffness = 220f)) } }
-            launch { delay(400); land.animateTo(1f, tween(2000, easing = CubicBezierEasing(.3f, .9f, .3f, 1f))) }
-        } else { land.snapTo(0f); letters.forEach { it.snapTo(0f) } }
+        if (on) { letters.forEachIndexed { i, a -> launch { delay(i * 45L); a.animateTo(1f, spring(dampingRatio = .45f, stiffness = 260f)) } } }
+        else letters.forEach { it.snapTo(0f) }
     }
+    if (start[0] < 0f) start[0] = t
+    val rt = (t - start[0] - .35f).coerceAtLeast(0f)          // the reel starts right after the logo
+    val idx = (rt / REEL_STEP).toInt()
+    val f = (rt / REEL_STEP) - idx
+    val cur = REEL[idx % REEL.size]
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         val d = LocalDensity.current
-        Canvas(Modifier.fillMaxSize()) {
-            val cx = size.width / 2; val cy = size.height * .52f
-            // dashed orbit with an amber moon
-            rotate(t * 9f, Offset(cx, cy)) {
-                drawCircle(LAV.copy(alpha = .16f), radius = 165.dp.toPx(), center = Offset(cx, cy), style = Stroke(1.dp.toPx(), pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(10f, 10f))))
-                drawCircle(AMB, radius = 4.dp.toPx(), center = Offset(cx, cy - 165.dp.toPx()))
-                drawCircle(AMB.copy(alpha = .25f), radius = 12.dp.toPx(), center = Offset(cx, cy - 165.dp.toPx()))
+        val cardW = minOf(maxWidth * .5f, maxHeight * .42f)
+        val cardH = cardW * 1.36f
+        val cy = maxHeight * .58f
+        // a ring of every pal turning around the stage; the one on stage swells
+        val ring = minOf(maxWidth * .44f, maxHeight * .42f)
+        REEL.forEachIndexed { i, rp ->
+            val a = i / REEL.size.toFloat() * 2f * PI.toFloat() + t * .35f
+            val isCur = i == idx % REEL.size
+            val pop = if (isCur) (1f - abs(f - .25f) * 2.5f).coerceIn(0f, 1f) else 0f
+            val pic = pics[i]
+            val sz = 34.dp * (1f + .45f * pop)
+            Box(Modifier.align(Alignment.TopCenter).graphicsLayer {
+                translationX = cos(a) * ring.toPx(); translationY = (cy - sz / 2).toPx() + sin(a) * ring.toPx() * .62f
+                val depth = .65f + .35f * (sin(a) + 1f) / 2f
+                scaleX = depth; scaleY = depth; alpha = .35f + .55f * depth * depth + .1f * pop
+            }.size(sz).clip(CircleShape).border(1.5.dp, rp.acc.copy(alpha = .5f + .5f * pop), CircleShape).background(Color(0xFF15121E))) {
+                if (pic != null) Image(pic, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             }
-            // pulse rings
-            if (on) for (k in 0..2) { val ph = ((t + k * 1.2f) % 3.6f) / 3.6f; val e = 1 - (1 - ph).pow(3)
-                drawCircle(if (k == 2) AMB else LAV, radius = 120.dp.toPx() * (.3f + 1.6f * e), center = Offset(cx, cy), alpha = .9f * (1 - ph), style = Stroke(1.5.dp.toPx())) }
+        }
+        // a pulse ring and a glow each time a pal lands
+        Canvas(Modifier.fillMaxSize()) {
+            val c = Offset(size.width / 2, cy.toPx())
+            val land = ((f - .22f) / .6f).coerceIn(0f, 1f)
+            if (land in 0.001f..0.999f) {
+                val e = 1 - (1 - land).pow(3)
+                drawCircle(cur.acc, radius = cardW.toPx() * (.55f + 1.1f * e), center = c, alpha = .7f * (1 - land), style = Stroke(2.dp.toPx()))
+                drawCircle(Color.White, radius = cardW.toPx() * (.5f + .8f * e), center = c, alpha = .25f * (1 - land), style = Stroke(1.dp.toPx()))
+            }
+            drawCircle(Brush.radialGradient(listOf(cur.acc.copy(alpha = .28f), Color.Transparent), center = c, radius = cardW.toPx() * 1.3f), radius = cardW.toPx() * 1.3f, center = c)
+        }
+        // the cards: the one leaving whips out to the left, the next flies in from depth and springs into place
+        for (k in 1 downTo 0) {
+            val i = idx - k
+            if (i < 0) continue
+            val rp = REEL[i % REEL.size]; val pic = pics[i % REEL.size]
+            val enter = if (k == 0) backOut((f / .42f).coerceIn(0f, 1f)) else 1f
+            val leave = if (k == 1) easeIn3((f / .32f).coerceIn(0f, 1f)) else 0f
+            if (k == 1 && leave >= 1f) continue
+            Box(Modifier.align(Alignment.TopCenter).graphicsLayer {
+                cameraDistance = 14f * density
+                val inX = (1f - enter) * 170.dp.toPx(); val outX = -leave * 210.dp.toPx()
+                translationX = inX + outX
+                translationY = (cy - cardH / 2).toPx() + (1f - enter) * -40.dp.toPx() + leave * 20.dp.toPx()
+                rotationY = (1f - enter) * 62f - leave * 70f
+                rotationZ = (1f - enter) * 9f - leave * 12f + (if (k == 0) sin(t * 1.6f) * 1.2f else 0f)
+                val sc = (.55f + .45f * enter) * (1f - .3f * leave) * (if (k == 0) 1f + .03f * f else 1f)
+                scaleX = sc; scaleY = sc
+                alpha = (enter * 3f).coerceIn(0f, 1f) * (1f - leave)
+            }.width(cardW).height(cardH).clip(RoundedCornerShape(26.dp)).border(1.5.dp, Brush.verticalGradient(listOf(rp.acc, rp.acc.copy(alpha = .15f))), RoundedCornerShape(26.dp))) {
+                if (pic != null) Image(pic, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().graphicsLayer {
+                    val z = 1.12f - .08f * (if (k == 0) f else 1f); scaleX = z; scaleY = z })
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(.55f to Color.Transparent, 1f to Color.Black.copy(alpha = .85f))))
+                Text(rp.name, style = T.name.copy(fontSize = 20.sp, lineHeight = 21.sp), color = Color.White, maxLines = 1,
+                    modifier = Modifier.align(Alignment.BottomStart).padding(start = 14.dp, bottom = 12.dp))
+            }
         }
         // logo letters spring in
-        Row(Modifier.align(Alignment.TopCenter).padding(top = maxHeight * .1f)) {
+        Row(Modifier.align(Alignment.TopCenter).padding(top = maxHeight * .04f)) {
             "Screenpals".forEachIndexed { i, ch ->
                 val a = letters[i].value
                 Text(ch.toString(), style = T.hero.copy(fontSize = 38.sp), color = if (i >= 6) LAV else Color.White,
                     modifier = Modifier.graphicsLayer { alpha = a.coerceIn(0f, 1f); translationY = (1 - a) * 60f; scaleX = .6f + .4f * a; scaleY = .6f + .4f * a })
             }
-            Box(Modifier.padding(top = 34.dp).size(8.dp).graphicsLayer { alpha = letters[9].value.coerceIn(0f, 1f) }.clip(CircleShape).background(AMB))
-        }
-        // the parrot flies in from the upper right and lands, then breathes
-        if (bird != null) {
-            val l = land.value
-            val bob = if (l >= 1f) sin(t * 2f) * 6f else 0f
-            Image(bird, null, Modifier.align(Alignment.BottomCenter).width(150.dp).aspectRatio(bird.width.toFloat() / bird.height).graphicsLayer {
-                val inv = 1 - l; val over = sin(l * PI.toFloat()) * .02f
-                translationX = with(d) { (180.dp * inv * inv).toPx() }; translationY = with(d) { (-240.dp * inv * inv).toPx() } + bob
-                rotationZ = 18f * inv - 3f * sin(l * PI.toFloat()); scaleX = .6f + .4f * l + over; scaleY = scaleX; alpha = (l * 5f).coerceIn(0f, 1f)
-            })
+            Box(Modifier.padding(top = 34.dp).size(8.dp).graphicsLayer { alpha = letters[9].value.coerceIn(0f, 1f) }.clip(CircleShape).background(cur.acc))
         }
     }
 }
-
 
 // ------------------------------------------------------------------ the phone and a live pal in it
 
@@ -343,7 +413,7 @@ private fun LivePal(live: Boolean, still: String, onLoop: (app.pulsify.engine.Gl
     val pic = asset(still, 500)
     Box(Modifier.fillMaxSize()) {
         if (pic != null) Image(pic, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-        if (live) LiveSky(Modifier.fillMaxSize(), renderScale = scale, interactive = true, fpsCap = 0, onLoop = onLoop)
+        if (live) LiveSky(Modifier.fillMaxSize(), renderScale = scale, interactive = true, fpsCap = 0, onLoop = onLoop, shared = LocalIntroLoop.current)
     }
 }
 
@@ -368,7 +438,7 @@ private fun TouchStage(live: Boolean) {
     Column(Modifier.fillMaxSize().padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
             PhoneFrame(Modifier.fillMaxHeight()) {
-                key(sel) { LivePal(live, TOUCH_STILLS[sel]) }
+                LivePal(live, TOUCH_STILLS[sel])
                 // a soft "touch here" pulse for the first seconds
                 val hint = (1f - ((t - 2.5f) / 1.5f)).coerceIn(0f, 1f)
                 if (hint > 0f) Canvas(Modifier.fillMaxSize()) {

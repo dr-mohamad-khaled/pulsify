@@ -22,7 +22,7 @@ LCPID=$!
 DLGPID=$!
 sleep 20
 adb shell am start -n $PKG/app.pulsify.MainActivity > /dev/null 2>&1; sleep 8
-shot i1_logo
+shot i1_logo; sleep 0.5; shot i1_reel_a; sleep 0.4; shot i1_reel_b; sleep 0.7; shot i1_reel_c
 ui tap "Next"; sleep 5; shot i2_touch_a
 adb shell input tap 540 1150; sleep 1; adb shell input swipe 420 1150 700 900 400; sleep 1; shot i2_touch_b
 ui tap "Jelly Bean"; sleep 5; shot i2_jelly
