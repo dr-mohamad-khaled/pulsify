@@ -480,7 +480,10 @@ void main(){
     if (float(i) < uN) {
       vec4 a = uQ[i * 2]; vec4 b = uQ[i * 2 + 1];
       vec2 q = su - a.xy; q.x *= uAspect;
-      float k = max(0.0, 1.0 - length(q) / b.x);
+      // a real drop is never a perfect circle
+      float an = atan(q.y, q.x), sd = b.z * 37.0;
+      float rr = b.x * (1.0 + 0.07 * sin(3.0 * an + sd) + 0.045 * sin(5.0 * an + sd * 1.7) + 0.025 * sin(9.0 * an - sd));
+      float k = max(0.0, 1.0 - length(q) / rr);
       k = 0.5 - cos(k * 3.14159) * 0.5;
       hgt += k * b.y * 0.5;
     }
@@ -592,6 +595,12 @@ void main(){
   vec2 sl = s.xy + idle * 0.0016;
   vec3 n = normalize(vec3(-sl * 36.0, 1.0));
   float act = smoothstep(0.003, 0.045, length(s.xy * 36.0));     // how stirred this spot is (touch only)
+  // the sky reflected in a tilted surface: brighter where a ripple leans toward the light, darker where it
+  // leans away, so a ring is lit on one side only and broken up, like real water (no coloured outline)
+  vec2 tilt = -sl * 36.0;
+  float lit = dot(tilt, normalize(vec2(-0.55, 0.83)));
+  float sky = smoothstep(0.0, 0.45, lit) * (0.75 + 0.25 * sin(p.x * 13.0 + p.y * 9.0 + h0 * 30.0));
+  float shade = smoothstep(0.0, 0.45, -lit);
   vec3 r = reflect(vec3(0.0, 0.0, -1.0), n);
   vec3 L1 = normalize(vec3(-0.55, 0.62, 0.55)), L2 = normalize(vec3(0.6, -0.4, 0.68)), L3 = normalize(vec3(0.15, 0.85, 0.5));
   float d1 = max(dot(r, L1), 0.0), d2 = max(dot(r, L2), 0.0), d3 = max(dot(r, L3), 0.0);
@@ -603,17 +612,17 @@ void main(){
   vec3 col;
   if (uLook < 0.5) {
     // Obsidian: black glass, coloured light glinting off the rings
-    col = uA1 * pow(d1, 26.0) * 1.5 + uA2 * pow(d2, 20.0) * 1.25 + mix(uA3, vec3(1.0), 0.6) * pow(d3, 70.0) * 0.8;
-    col += mix(uA2, uA1, smoothstep(-0.02, 0.02, h0)) * act * 0.5;
+    col = uA1 * pow(d1, 40.0) * 0.55 + uA2 * pow(d2, 34.0) * 0.4 + mix(uA3, vec3(1.0), 0.6) * pow(d3, 90.0) * 0.35;
+    col += mix(uA1, vec3(0.9), 0.35) * sky * 0.3;
     col += uA1 * band1 * 0.05 + uA2 * band2 * 0.032;                    // the faint sheen at rest
   } else if (uLook < 1.5) {
     // Deep Water: night-blue body, faint wobbling light lines on the bottom, cool highlights
     vec3 deep = vec3(0.004, 0.016, 0.04) + vec3(0.0, 0.01, 0.03) * (1.0 - vUv.y);
     float cl = 1.0 - abs(sin(p.x * 6.5 + sin(p.y * 4.7 + t * 2.0) * 1.6 + sl.x * 90.0) * sin(p.y * 5.9 + sin(p.x * 3.9 - t * 1.8) * 1.7 + sl.y * 90.0));
-    float caust = pow(cl, 10.0) * (0.024 + 0.5 * act);
+    float caust = pow(cl, 10.0) * (0.015 + 0.06 * act);
     col = deep + uA1 * caust;
-    col += uA3 * pow(d1, 40.0) * 1.3 + uA1 * pow(d2, 18.0) * 0.9 + vec3(1.0) * pow(d3, 90.0) * 0.7;
-    col += uA2 * act * 0.3 + uA1 * band1 * 0.045 + uA2 * band2 * 0.04;
+    col += uA3 * pow(d1, 60.0) * 0.5 + uA1 * pow(d2, 40.0) * 0.3 + vec3(1.0) * pow(d3, 120.0) * 0.35;
+    col = col * (1.0 - 0.5 * shade) + mix(vec3(0.55, 0.75, 0.95), uA1, 0.3) * sky * 0.22 + uA1 * band1 * 0.045 + uA2 * band2 * 0.04;
   } else if (uLook < 2.5) {
     // Watercolors: pigment blooming in black water, brighter at its edges like real washes
     vec3 dye = uDyeOn > 0.5 ? texture2D(uDye, uv + n.xy * 0.006).rgb : vec3(0.0);
@@ -622,21 +631,21 @@ void main(){
     float edge = clamp(length(dx) + length(dy), 0.0, 1.0);
     float grain = 0.88 + 0.12 * hash(floor(gl_FragCoord.xy * 0.5));
     col = dye * (0.42 + 0.2 * grain) + dye * smoothstep(0.02, 0.35, edge) * 1.1;
-    col += vec3(1.0) * pow(d1, 40.0) * 0.8 + vec3(0.9, 0.95, 1.0) * pow(d3, 80.0) * 0.6 + vec3(0.6, 0.7, 1.0) * (band1 * 0.035 + band2 * 0.025) + vec3(0.8) * act * 0.12;
+    col += vec3(1.0) * pow(d1, 60.0) * 0.4 + vec3(0.9, 0.95, 1.0) * pow(d3, 110.0) * 0.3 + vec3(0.6, 0.7, 1.0) * (band1 * 0.035 + band2 * 0.025) + vec3(0.8) * sky * 0.18;
   } else if (uLook < 3.5) {
     // Honey: deep amber body lit from inside where the surface leans to the light, warm sharp glints
     float lean = max(dot(n, normalize(vec3(-0.4, 0.5, 0.75))), 0.0);
     vec3 body = vec3(0.032, 0.013, 0.001) * (0.75 + 0.5 * smoothstep(-0.03, 0.03, h0)) + uA1 * pow(lean, 8.0) * 0.03;
-    col = body + uA1 * act * 0.32 + uA2 * pow(d1, 30.0) * 1.3 + vec3(1.0, 0.92, 0.75) * pow(d3, 80.0) * 0.9 + uA1 * pow(d2, 16.0) * 0.5;
+    col = body * (1.0 - 0.6 * shade) + uA1 * sky * 0.34 + uA2 * pow(d1, 44.0) * 0.6 + vec3(1.0, 0.92, 0.75) * pow(d3, 100.0) * 0.4 + uA1 * pow(d2, 30.0) * 0.2;
     col += uA1 * band1 * 0.07 + uA2 * band2 * 0.04;
   } else {
     // Liquid Fire: a black crust over molten fire; slow faint veins at rest, the rings crack it open
     vec2 fq = p * 4.0 + sl * 30.0 + vec2(0.0, -t * 0.6);
     float f1 = vn(fq) * 0.65 + vn(fq * 2.1 + 3.7) * 0.35;
     float vein = pow(1.0 - abs(f1 * 2.0 - 1.0), 16.0) * (0.6 + 0.4 * sin(t * 2.0 + f1 * 9.0));
-    float heat = vein * 0.32 + act * 0.95 + smoothstep(0.0, 0.05, abs(h0)) * 0.35 * act;
+    float heat = vein * 0.32 + act * (0.35 + 0.35 * sky + 0.25 * f1);
     col = fireRamp(heat) * (0.4 + 0.6 * smoothstep(0.0, 0.3, heat));
-    col += uA2 * pow(d1, 28.0) * 0.6 * act + vec3(1.0, 0.45, 0.15) * (band1 * 0.03 + band2 * 0.02);
+    col += uA2 * pow(d1, 40.0) * 0.3 * act + vec3(1.0, 0.45, 0.15) * (band1 * 0.03 + band2 * 0.02);
   }
   // charging: the liquid's own light rises from the bottom with the battery
   if (uCharge.y > 0.5) {

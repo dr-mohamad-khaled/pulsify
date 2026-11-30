@@ -14,6 +14,9 @@ adb shell settings put global transition_animation_scale 0
 adb shell settings put global animator_duration_scale 0
 adb install -r -g pulsify-v3.apk > $OUT/install.txt 2>&1
 adb logcat -c
+# stream the log live, so if the device dies we still have its last words
+(adb logcat -v time > $OUT/live_logcat.txt 2>&1 &)
+(while true; do adb shell dumpsys meminfo $PKG 2>/dev/null | grep -m3 "TOTAL\|Graphics" >> $OUT/mem.txt; sleep 5; done &)
 adb shell am start -n $PKG/app.pulsify.MainActivity > /dev/null 2>&1; sleep 8
 shot i1_logo
 ui tap "Next"; sleep 5; shot i2_touch_a
