@@ -32,7 +32,7 @@ class AppState {
     var accent by mutableIntStateOf(0); private set
     var brightness by mutableFloatStateOf(1f); private set
     var musicReact by mutableStateOf(false); private set
-    var batterySaver by mutableStateOf(false); private set
+    var maxFps by mutableIntStateOf(60); private set
     var shuffle by mutableStateOf(false); private set
     var kiwiWords by mutableStateOf(""); private set
     /** What the live wallpaper shows; the fields above are the studio's draft. */
@@ -67,7 +67,7 @@ class AppState {
         accent = p.accent
         brightness = p.brightness
         musicReact = p.musicReact
-        batterySaver = p.batterySaver
+        maxFps = p.maxFps
         shuffle = p.shuffleOnUnlock
         kiwiWords = p.kiwiWords
         active = p.active
@@ -98,7 +98,7 @@ class AppState {
     fun applyAccent(argb: Int) { Pulse.prefs.accent = argb }
     fun applyBrightness(b: Float) { Pulse.prefs.brightness = b }
     fun applyMusicReact(on: Boolean) { Pulse.prefs.musicReact = on }
-    fun applyBatterySaver(on: Boolean) { Pulse.prefs.batterySaver = on }
+    fun applyMaxFps(fps: Int) { Pulse.prefs.maxFps = fps }
     fun applyShuffle(on: Boolean) { Pulse.prefs.shuffleOnUnlock = on }
     fun applyKiwiWords(v: String) { Pulse.prefs.kiwiWords = v }
 
@@ -108,7 +108,8 @@ class AppState {
     val glowMatters: Boolean
         get() {
             if (video >= 0) return false
-            val info = app.pulsify.engine.creatureInfo(character) ?: return true
+            // liquids and fireworks have their own colours; only Liquid Obsidian takes a glow colour
+            val info = app.pulsify.engine.creatureInfo(character) ?: return app.pulsify.core.liveSky(variant) == 3
             if (info.id == 11 || app.pulsify.engine.petSpeciesFor(character, style, coat) != null) return false
             if (info.id == 4) return false     // Kiwi (the painted ringneck): the glow colour changes nothing
             return (app.pulsify.engine.envsFor(info, style).getOrNull(env)?.world ?: 0) < 0

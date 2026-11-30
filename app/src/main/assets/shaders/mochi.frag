@@ -1,4 +1,7 @@
-// Pulsify — Mochi, the battery-juice bean. GLSL ES 1.00.
+// Screenpals — Mochi's Jelly Bean look: a glossy translucent gummy bean. GLSL ES 1.00.
+// One piece of jelly (body, nub feet and arms fused), lit like real candy: thin edges glow, the thick
+// middle is deep and rich, light pools inside at the bottom, a sharp window reflection rides the
+// shoulder, a few tiny bubbles hang inside, and a sprout on top sways as it wobbles.
 // Drawn over the sky with premultiplied alpha on a quad that only covers Mochi and its props.
 // Character space: y up, feet at y = -0.55, body about 1.1 tall. One uniform scale, never stretched:
 // squash keeps the volume (sx * sy = 1).
@@ -93,13 +96,63 @@ float armSdf(vec2 p, vec4 a) {
     return sdEllipse(q, vec2(0.092, 0.125 * a.w));
 }
 float footSdf(vec2 p, float side) {
-    return sdEllipse(p - vec2(0.225 * side, -0.49), vec2(0.165, 0.1));
+    return sdEllipse(p - vec2(0.2 * side, -0.5), vec2(0.13, 0.075));
+}
+/** The whole jelly as one piece: bean body with nub feet and arms melted into it. */
+float jellySdf(vec2 p) {
+    // one smooth bean (head and belly blended wide, so no fold across the tummy)
+    float d = smin(sdEllipse(p - vec2(0.0, 0.13), vec2(0.42, 0.36)), sdEllipse(p - vec2(0.0, -0.2), vec2(0.47, 0.33)), 0.42);
+    d = smin(d, min(footSdf(p, -1.0), footSdf(p, 1.0)), 0.07);
+    d = smin(d, min(armSdf(p, uArmL), armSdf(p, uArmR)), 0.05);
+    return d;
+}
+/** The sprout on top: a curved stem and two leaves, swaying with the wobble. */
+float sproutSdf(vec2 p, out float leaf) {
+    float sway = sin(uTime * 1.7) * 0.06 + uShear * 0.8;
+    vec2 base = vec2(0.0, 0.47);
+    vec2 tip = base + vec2(sway, 0.17);
+    vec2 mid = base + vec2(sway * 0.3 - 0.015, 0.09);
+    float stem = min(sdSeg(p, base, mid), sdSeg(p, mid, tip)) - 0.017;
+    vec2 q = p - tip;
+    float l1 = sdEllipse(rot(q - vec2(-0.07, 0.025), 0.55 + sway), vec2(0.075, 0.034));
+    float l2 = sdEllipse(rot(q - vec2(0.065, 0.04), -0.65 + sway), vec2(0.068, 0.031));
+    leaf = min(l1, l2);
+    return min(stem, leaf);
 }
 
 // Dome normal from an SDF: flat in the middle, turning sideways at the silhouette.
 vec3 domeNormal(float d, vec2 g, float radius) {
     float t = sqrt(clamp(-d / radius, 0.0, 1.0));
     return normalize(vec3(g * (1.0 - t) * 1.25, t + 0.12));
+}
+
+/**
+ * Gummy candy light. d: distance inside the jelly (negative), n: dome normal, R: dome radius.
+ * Returns colour and coverage (a little see-through where it is thin).
+ */
+vec4 gummy(float d, vec3 n, vec2 p, float R, vec3 tint, float jarLight) {
+    float th = sqrt(clamp(-d / R, 0.0, 1.0));
+    vec3 deep = tint * tint * 0.62 + tint * 0.04;
+    vec3 lite = mix(tint, vec3(1.0), 0.18) * 1.06;
+    vec3 col = mix(lite, deep, smoothstep(0.05, 0.95, th));
+    // light enters at the upper left and glows out of the lower right inside the jelly
+    vec2 g = p - vec2(0.1, -0.24);
+    col += tint * exp(-dot(g, g) * 7.0) * 0.32;
+    // a bright caustic crescent along the inside of the bottom edge
+    col += mix(tint, vec3(1.0), 0.55) * smoothstep(0.07, 0.0, abs(d + 0.045)) * smoothstep(-0.12, -0.42, p.y) * 0.42;
+    vec3 L = normalize(vec3(-0.45, 0.6, 0.85));
+    col *= 0.78 + 0.27 * max(dot(n, L), 0.0);
+    col += uGlow * jarLight;
+    // glassy rim
+    float fr = pow(1.0 - clamp(n.z, 0.0, 1.0), 3.0);
+    col += mix(uRim, vec3(1.0), 0.45) * fr * 0.5;
+    // the window reflection: a crisp rounded softbox on the upper-left shoulder, and a small fill one
+    float win = sdRoundBox(rot(n.xy - vec2(-0.36, 0.4), 0.55), vec2(0.16, 0.055), 0.05);
+    col += vec3(1.0) * smoothstep(0.018, -0.012, win) * 0.8;
+    float win2 = sdRoundBox(rot(n.xy - vec2(0.42, -0.28), 0.5), vec2(0.07, 0.03), 0.025);
+    col += mix(vec3(1.0), uRim, 0.4) * smoothstep(0.02, -0.01, win2) * 0.35;
+    col += vec3(1.0) * pow(max(dot(n, normalize(L + vec3(0.0, 0.0, 1.0))), 0.0), 160.0) * 0.8;
+    return vec4(col, mix(0.84, 0.97, th));
 }
 
 vec3 jellyShade(vec3 n, vec3 base, float ao, vec2 sp, float jarLight) {
@@ -149,22 +202,40 @@ void main() {
     float jarDist = sdRoundBox((jsp - jp) / JS, vec2(0.105, 0.17), 0.045) * JS;
     float jarLight = jarVis * (0.08 + 0.32 * level) * exp(-max(length(p - jp) - 0.17, 0.0) * 4.0) * 0.6;
 
-    // ---- Body ----
-    float db = bodySdf(p);
+    // ---- Floor: a soft contact shadow and the coloured light that comes through the jelly ----
+    vec3 cream = uBase;
+    vec2 fl = (sp - vec2(0.0, -0.56)) * vec2(1.0, 4.2);
+    over(acc, vec3(0.0), exp(-dot(fl, fl) * 4.5) * 0.38);
+    acc.rgb += cream * exp(-dot(fl - vec2(0.12, 0.0), fl - vec2(0.12, 0.0)) * 9.0) * 0.22;
+
+    // ---- Sprout ----
+    float leaf;
+    float dsp = sproutSdf(p, leaf);
+    vec3 green = vec3(0.42, 0.9, 0.36);
+    float lv = smoothstep(0.03, -0.03, leaf);
+    over(acc, mix(green * 0.55, green * 1.15, clamp(0.5 + (p.y - 0.6) * 3.0, 0.0, 1.0)) + vec3(1.0) * lv * pow(max(0.0, sin((p.x - p.y) * 60.0)), 30.0) * 0.15, fill(dsp));
+
+    // ---- Body: one piece of gummy ----
+    float db = jellySdf(p);
     vec2 e = vec2(0.004, 0.0);
-    vec2 gb = normalize(vec2(bodySdf(p + e.xy) - bodySdf(p - e.xy), bodySdf(p + e.yx) - bodySdf(p - e.yx)) + 1e-5);
-    vec3 nb = domeNormal(db, gb, 0.32);
+    vec2 gb = normalize(vec2(jellySdf(p + e.xy) - jellySdf(p - e.xy), jellySdf(p + e.yx) - jellySdf(p - e.yx)) + 1e-5);
+    vec3 nb = domeNormal(db, gb, 0.3);
     // Pressed against the glass: the front flattens.
     float flatten = press * smoothstep(0.3, 0.0, length(p - vec2(0.0, 0.1)));
     nb = normalize(mix(nb, vec3(0.0, 0.0, 1.0), flatten));
-    vec3 cream = uBase;
-    float dArmL = armSdf(p, uArmL), dArmR = armSdf(p, uArmR);
-    float dFeet = min(footSdf(p, -1.0), footSdf(p, 1.0));
-    float ao = 0.72 + 0.28 * smoothstep(0.0, 0.07, min(min(dArmL, dArmR), dFeet));
-    ao *= 0.8 + 0.2 * smoothstep(-0.55, -0.35, p.y);
-    if (jarVis > 0.01 && uJarHeld > 0.5) ao *= 0.86 + 0.14 * smoothstep(0.0, 0.08, jarDist);
-    vec3 bodyCol = jellyShade(nb, cream, ao, p, jarLight);
-    over(acc, bodyCol, fill(db));
+    vec4 gm = gummy(db, nb, p, 0.3, cream, jarLight);
+    if (jarVis > 0.01 && uJarHeld > 0.5) gm.rgb *= 0.86 + 0.14 * smoothstep(0.0, 0.08, jarDist);
+    // tiny bubbles caught inside, drifting very slowly
+    for (int k = 0; k < 3; k++) {
+        float fk = float(k);
+        vec2 bp = vec2(-0.2 + 0.19 * fk + 0.02 * sin(uTime * 0.4 + fk * 2.0), -0.3 + 0.07 * fk + 0.03 * sin(uTime * 0.31 + fk));
+        float br = 0.012 + 0.008 * hash(fk + 1.0);
+        float bd = length(p - bp) - br;
+        float inside = smoothstep(0.0, -0.06, db);
+        gm.rgb = mix(gm.rgb, mix(cream, vec3(1.0), 0.6), fill(abs(bd) - 0.0015) * 0.3 * inside);
+        gm.rgb += vec3(1.0) * fill(length(p - bp - vec2(-br * 0.35, br * 0.35)) - br * 0.3) * 0.45 * inside;
+    }
+    over(acc, gm.rgb, fill(db) * gm.a);
 
     // ---- Face (moves a little with the gaze, like the head turning) ----
     vec2 f = p - vec2(uLook.x * 0.035, uLook.y * 0.02);
@@ -271,14 +342,6 @@ void main() {
         }
     }
 
-    // ---- Feet (in front of the belly) ----
-    for (int s = 0; s < 2; s++) {
-        float side = s == 0 ? -1.0 : 1.0;
-        float df = footSdf(p, side);
-        vec2 gf = normalize(vec2(footSdf(p + e.xy, side) - footSdf(p - e.xy, side), footSdf(p + e.yx, side) - footSdf(p - e.yx, side)) + 1e-5);
-        over(acc, jellyShade(domeNormal(df, gf, 0.08), cream, 0.94, p, jarLight), fill(df));
-    }
-
     // ---- Battery jar ----
     if (jarVis > 0.01) {
         vec2 q = (jsp - jp) / JS;
@@ -340,12 +403,13 @@ void main() {
         over(acc, uGlow * 1.2, fill(juice - 0.006) * 0.85 * uSip);
     }
 
-    // ---- Arms (over the jar when hugging) ----
-    for (int s = 0; s < 2; s++) {
+    // ---- Arms over the jar while it is hugged (otherwise they are part of the body) ----
+    if (jarVis > 0.01 && uJarHeld > 0.5) for (int s = 0; s < 2; s++) {
         vec4 arm = s == 0 ? uArmL : uArmR;
         float da = armSdf(p, arm);
         vec2 ga = normalize(vec2(armSdf(p + e.xy, arm) - armSdf(p - e.xy, arm), armSdf(p + e.yx, arm) - armSdf(p - e.yx, arm)) + 1e-5);
-        over(acc, jellyShade(domeNormal(da, ga, 0.07), cream, 0.97, p, jarLight * 1.6), fill(da));
+        vec4 ag = gummy(da, domeNormal(da, ga, 0.08), p, 0.08, cream, jarLight * 1.6);
+        over(acc, ag.rgb, fill(da) * ag.a);
     }
 
     // Glass press: a flat reflection where the face touches the screen.

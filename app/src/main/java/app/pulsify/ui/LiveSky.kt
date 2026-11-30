@@ -39,7 +39,7 @@ fun LiveSky(
     val main = remember { Handler(Looper.getMainLooper()) }
     val loop = remember {
         GlLoop(context, provideInput = { input, dt -> Pulse.fillInput(input, dt, preview = true, parallax = 0f) }).also { l ->
-            l.batterySaver = false
+            l.maxFps = 60
             l.fpsCap = fpsCap
         }
     }

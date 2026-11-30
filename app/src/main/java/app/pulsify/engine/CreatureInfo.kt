@@ -204,7 +204,7 @@ val BOLT_INFO = CreatureInfo(
     8, "Bolt", "Five smart little robots with LED faces. Pick one.",
     "Tap it: it giggles (3 fast taps: it overheats). Drag it: you pick it up. Tap the floor: it goes there. Hold the screen: it scans your finger.",
     0xFF2DD4BF.toInt(), listOf(CoatInfo("Graphite", 0xFF231C35.toInt(), 0xFF2DD4BF.toInt())),
-    listOf(EnvInfo("Bot Room", BOT_ROOM_WORLD, c1 = 0xFF0D0A14.toInt(), c2 = 0xFF2DD4BF.toInt())) + worldsOf(V_LAB, V_ROOFTOP, V_STATION),
+    listOf(EnvInfo("Bot Room", BOT_ROOM_WORLD, c1 = 0xFF0D0A14.toInt(), c2 = 0xFF2DD4BF.toInt())) + worldsOf(V_LAB, V_STATION),
     listOf(
         TrickInfo("wave", "Wave", "👋"), TrickInfo("scan", "Scan", "🔍"), TrickInfo("jump", "Jump", "⬆️"), TrickInfo("glitch", "Glitch", "📺"),
         TrickInfo("nap", "Nap", "💤"), TrickInfo("faces", "Faces", "😎"), TrickInfo("look", "Look around", "👀"), TrickInfo("dance", "Cheer", "🎉"), TrickInfo("notify", "Notification", "🔔"),
@@ -295,7 +295,7 @@ val BUDDY_CREATURES: List<CreatureInfo> by lazy { CREATURES.filter { it.id != SN
 
 private val BASE_CREATURES = listOf(
     CreatureInfo(
-        1, "Mochi", "Battery-juice bean. Don't take its jar.",
+        1, "Mochi", "A glossy little gummy bean with a sprout. Don't take its jar.",
         "Tap Mochi. Hold it. Try stealing its jar while you charge.",
         0xFF7CF2A8.toInt(), MOCHI_COATS.map { CoatInfo(it.name, it.base, it.rim) },
         worldsOf(V_PLAYROOM, V_CANDY, V_CLOUD),
@@ -349,7 +349,7 @@ val STATUE_INFO = CreatureInfo(
 
 /** Pulsify Shadows: its own section — an evil grin in the dark, eyes and teeth only, true AMOLED black. */
 val SHADOW_INFO = CreatureInfo(
-    SHADOW_ID, "Shadows", "Eyes and a grin in the dark. Nothing else lights up.",
+    SHADOW_ID, "Phantoms", "Eyes and a grin in the dark. Nothing else lights up.",
     "Touch anywhere: it looks there. Poke an eye (3× = rage). Tap the teeth: chomp. Tap the face: it laughs. Hold the screen: it stares. Leave it alone: it lurks.",
     0xFFFF2EC4.toInt(), listOf(CoatInfo("Pitch black", 0xFF000000.toInt(), 0xFFFF2EC4.toInt())),
     listOf(EnvInfo("Pitch Black", SOLID_WORLD, c1 = 0xFF000000.toInt(), c2 = 0xFF000000.toInt())),

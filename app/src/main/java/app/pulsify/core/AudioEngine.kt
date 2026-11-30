@@ -62,9 +62,15 @@ class AudioEngine(private val context: Context, private val prefs: Prefs) {
     private var lastActiveCheck = 0L
     private var demoPhase = 0.0
     private var lastDemoBeat = -1L
+    private var lastHeard = 0.0
+    private var heardLoops = 0.0
 
-    /** Demo groove toggled from the Studio, so the app works without any music. */
+    /** Intro demos: creatures dance as if music played, without any sound. */
+    @Volatile var silentDemo = false
+
+    /** Demo beat toggled from the Studio: a real groove plays out loud (DemoBeat), so the app works without any music. */
     @Volatile var demo = false
+        set(v) { if (field != v) { field = v; if (v) DemoBeat.start() else DemoBeat.stop() } }
 
     fun hasPermission(): Boolean =
         context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -214,11 +220,17 @@ class AudioEngine(private val context: Context, private val prefs: Prefs) {
                     for (i in 0 until 32) out.spectrum[i] += (rawSpectrum[i] - out.spectrum[i]) * min(1f, dt * 18f)
                 }
             }
-            demo || playing -> {
+            demo || silentDemo || playing -> {
                 // Demo groove, or a gentle groove when music plays but we may not read it.
-                val bpm = if (demo) 112.0 else 96.0
+                val bpm = if (demo) DemoBeat.BPM else 96.0
                 val gain = if (demo) 1f else 0.45f
-                demoPhase += dt * bpm / 60.0
+                // the demo follows the beat you hear (the audio clock), the gentle groove its own
+                val heard = if (demo) DemoBeat.beatPosition() else null
+                if (heard != null) {
+                    if (heard < lastHeard - 1.0) heardLoops += 16.0
+                    lastHeard = heard
+                    demoPhase = heardLoops + heard
+                } else demoPhase += dt * bpm / 60.0
                 val beatIndex = demoPhase.toLong()
                 if (beatIndex != lastDemoBeat) { lastDemoBeat = beatIndex; beatNow = true }
                 val ph = demoPhase - beatIndex

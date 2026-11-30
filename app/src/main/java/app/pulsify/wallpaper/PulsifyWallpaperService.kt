@@ -54,7 +54,7 @@ class PulsifyWallpaperService : WallpaperService() {
         private val keyguard by lazy { getSystemService(Context.KEYGUARD_SERVICE) as android.app.KeyguardManager }
 
         private val settingsListener: () -> Unit = {
-            loop.batterySaver = Pulse.settings.batterySaver
+            loop.maxFps = Pulse.settings.maxFps
         }
 
         private val unlockReceiver = object : BroadcastReceiver() {
@@ -63,8 +63,9 @@ class PulsifyWallpaperService : WallpaperService() {
                 feed.hidden = false
                 feed.greetSeq++
                 if (Pulse.settings.shuffleOnUnlock) {
-                    val skies = SKY_VARIANTS.filter { !it.hidden }.map { it.id }
                     val cur = Pulse.prefs.active.variant
+                    val group = SKY_VARIANTS.getOrNull(cur)?.group ?: "Liquids"
+                    val skies = SKY_VARIANTS.filter { !it.hidden && it.group == group }.map { it.id }
                     val next = skies.filter { it != cur }.randomOrNull() ?: skies.first()
                     Pulse.prefs.setActiveVariant(next)
                 }
@@ -76,7 +77,7 @@ class PulsifyWallpaperService : WallpaperService() {
             super.onCreate(surfaceHolder)
             setTouchEventsEnabled(true)
             setOffsetNotificationsEnabled(true)
-            loop.batterySaver = Pulse.settings.batterySaver
+            loop.maxFps = Pulse.settings.maxFps
             Pulse.addSettingsListener(settingsListener)
             // Widgets (home-screen friends) are gone from the app: no buddy feed.
             val filter = IntentFilter(Intent.ACTION_USER_PRESENT)

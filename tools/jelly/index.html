@@ -1,0 +1,30 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>Jelly Bean preview</title>
+<style>body{margin:0;background:#000;display:flex;gap:10px;flex-wrap:wrap;justify-content:center}canvas{width:300px;height:400px}</style></head><body>
+<script>
+// Renders mochi.frag (the app's shader) for each flavour, over black and over a world picture.
+const COATS=[["ff4f72","ffc2d2"],["6ee04a","d8ffb8"],["4f8bff","c4daff"],["a066ff","e2ccff"],["ffa82e","ffe2b0"],["8a3b1a","ffc08a"]];
+const h=x=>[parseInt(x.slice(0,2),16)/255,parseInt(x.slice(2,4),16)/255,parseInt(x.slice(4,6),16)/255];
+Promise.all([fetch('mochi.vert').then(r=>r.text()),fetch('mochi.frag').then(r=>r.text()),new Promise(r=>{const i=new Image();i.onload=()=>r(i);i.src='bg.jpg'})]).then(([vs,fs,img])=>{
+ const q=new URLSearchParams(location.search); const t=+(q.get('t')||1.3);
+ COATS.forEach((c,ci)=>[0,1].forEach(bgOn=>{
+  const cv=document.createElement('canvas');cv.width=600;cv.height=800;document.body.appendChild(cv);
+  const gl=cv.getContext('webgl',{premultipliedAlpha:true,preserveDrawingBuffer:true});
+  const sh=(t,s)=>{const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);if(!gl.getShaderParameter(o,gl.COMPILE_STATUS))console.log('ERR',gl.getShaderInfoLog(o));return o};
+  // background
+  const bvs="attribute vec2 aPos;varying vec2 v;void main(){v=aPos*.5+.5;gl_Position=vec4(aPos,0.,1.);}",bfs="precision mediump float;varying vec2 v;uniform sampler2D t;uniform float on;void main(){gl_FragColor=on>.5?texture2D(t,vec2(v.x,1.-v.y)):vec4(vec3(.02,.015,.03)*(1.-v.y)+.01,1.);}";
+  const bp=gl.createProgram();gl.attachShader(bp,sh(gl.VERTEX_SHADER,bvs));gl.attachShader(bp,sh(gl.FRAGMENT_SHADER,bfs));gl.bindAttribLocation(bp,0,'aPos');gl.linkProgram(bp);
+  const tx=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tx);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,img);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+  const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
+  gl.useProgram(bp);gl.uniform1f(gl.getUniformLocation(bp,'on'),bgOn);gl.drawArrays(gl.TRIANGLES,0,3);
+  // jelly
+  const p=gl.createProgram();gl.attachShader(p,sh(gl.VERTEX_SHADER,vs));gl.attachShader(p,sh(gl.FRAGMENT_SHADER,fs));gl.bindAttribLocation(p,0,'aPos');gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))console.log('ERR',gl.getProgramInfoLog(p));gl.useProgram(p);
+  const qb=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,qb);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([0,0,1,0,0,1,1,1]),gl.STATIC_DRAW);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
+  const U=(n)=>gl.getUniformLocation(p,n);const W=600,H=800,mn=600;const size=.55,pos=[0,-.25];
+  gl.uniform4f(U('uQuad'),-.5,-.66,.5,.66);gl.uniform2f(U('uRes'),W,H);gl.uniform1f(U('uTime'),t);gl.uniform2f(U('uPos'),...pos);gl.uniform1f(U('uSize'),size);gl.uniform1f(U('uPx'),1/(size*mn));
+  gl.uniform2f(U('uSquash'),1,1);gl.uniform1f(U('uShear'),0);gl.uniform2f(U('uLook'),.2,-.1);gl.uniform1f(U('uEyeOpen'),1);gl.uniform1f(U('uEyeMode'),0);gl.uniform1f(U('uMouth'),0);gl.uniform1f(U('uTears'),0);gl.uniform1f(U('uBlush'),.5);
+  gl.uniform4f(U('uArmL'),-.4,-.12,-.3,1);gl.uniform4f(U('uArmR'),.4,-.12,.3,1);gl.uniform4f(U('uJar'),0,-.26,0,.6);gl.uniform1f(U('uJarHeld'),0);gl.uniform1f(U('uSip'),0);
+  gl.uniform3fv(U('uBase'),h(c[0]));gl.uniform3f(U('uGlow'),.35,1,.45);gl.uniform3fv(U('uRim'),h(c[1]));gl.uniform1f(U('uBeat'),0);gl.uniform1f(U('uPress'),0);gl.uniform4fv(U('uFx'),new Float32Array(24));gl.uniform4f(U('uBird'),0,0,0,0);gl.uniform1f(U('uBattIcon'),0);gl.uniform1f(U('uDim'),0);gl.uniform1f(U('uTilt'),0);
+  gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+ }));
+});
+</script></body></html>

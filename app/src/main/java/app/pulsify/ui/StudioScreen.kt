@@ -145,7 +145,7 @@ fun StudioScreen(state: AppState, onBack: () -> Unit) {
     val modes = when {
         state.video >= 0 -> listOf(Mode.LOOPS)
         app.pulsify.engine.creatureInfo(state.character) != null -> {
-            // Cosmo floats in his own space and Shadows live in pitch black: no world or time to pick there,
+            // Cosmo floats in his own space and Phantoms live in pitch black: no world or time to pick there,
             // and Cosmo has no tricks worth a panel.
             val id = state.character
             val noWorld = id == app.pulsify.engine.COSMO_ID || id == app.pulsify.engine.SHADOW_ID
@@ -244,7 +244,7 @@ fun StudioScreen(state: AppState, onBack: () -> Unit) {
                     }
                 }
                 Gap(6.dp)
-                ModeDial(modes, mode) { mode = it }
+                ModeDial(modes, mode, SKY_VARIANTS.getOrNull(state.variant)?.group?.removeSuffix("s") ?: "Liquid") { mode = it }
                 Gap(14.dp)
                 var live by remember { mutableStateOf(AppState.isOurWallpaperActive(ctx)) }
                 LaunchedEffect(Unit) { while (true) { live = AppState.isOurWallpaperActive(ctx); kotlinx.coroutines.delay(800) } }
@@ -275,7 +275,7 @@ fun StudioScreen(state: AppState, onBack: () -> Unit) {
 
 private fun subtitle(state: AppState): String {
     if (app.pulsify.engine.videoLoop(state.video) != null) return "Video loop"
-    val info = app.pulsify.engine.creatureInfo(state.character) ?: return "Live sky"
+    val info = app.pulsify.engine.creatureInfo(state.character) ?: return SKY_VARIANTS.getOrNull(state.variant)?.group?.removeSuffix("s") ?: "Liquid"
     val env = app.pulsify.engine.envsFor(info, state.style).getOrNull(state.env)?.name ?: ""
     val look = if (app.pulsify.engine.coatMatters(info, state.style)) info.coats.getOrNull(state.coat)?.name ?: ""
         else info.styles.getOrNull(state.style) ?: info.name
@@ -329,7 +329,7 @@ private fun LiveBadge(modifier: Modifier) {
 
 /** A camera-style mode dial: the chosen mode sits in the middle; swipe or tap to move. */
 @Composable
-private fun ModeDial(modes: List<Mode>, selected: Mode, onSelect: (Mode) -> Unit) {
+private fun ModeDial(modes: List<Mode>, selected: Mode, skyLabel: String, onSelect: (Mode) -> Unit) {
     val c = LocalPulse.current
     val density = LocalDensity.current
     val centers = remember(modes) { FloatArray(modes.size) }
@@ -365,7 +365,7 @@ private fun ModeDial(modes: List<Mode>, selected: Mode, onSelect: (Mode) -> Unit
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(
-                        m.label, style = T.dial,
+                        if (m == Mode.SKY) skyLabel else m.label, style = T.dial,
                         color = lerp(Color.White.copy(alpha = 0.38f), c.text, k),
                         modifier = Modifier.graphicsLayer { scaleX = 0.9f + 0.18f * k; scaleY = 0.9f + 0.18f * k },
                     )
@@ -413,7 +413,7 @@ private fun LookPanel(state: AppState) {
         if (info != null && info.id == 5 && state.style == 3) {
             AquariumPanel()
         } else if (info != null && app.pulsify.engine.coatMatters(info, state.style)) {
-            PanelTitle(when (info.id) { 4 -> "Species"; 5 -> "Fish"; 8 -> "Paint job"; 9 -> "How many"; app.pulsify.engine.DROP_ID -> "Face"; else -> "Coat" }, info.coats.getOrNull(state.coat)?.name ?: "")
+            PanelTitle(when (info.id) { 1 -> "Flavour"; 4 -> "Species"; 5 -> "Fish"; 8 -> "Paint job"; 9 -> "How many"; app.pulsify.engine.DROP_ID -> "Face"; else -> "Coat" }, info.coats.getOrNull(state.coat)?.name ?: "")
             OrbRow(info.coats.map { Color(it.base) to Color(it.rim) }, state.coat) { state.applyCoat(it) }
             Gap(10.dp)
         }
@@ -906,11 +906,13 @@ private fun SpectrumRing(spectrum: FloatArray, tick: Int, live: Boolean, modifie
 @Composable
 private fun SkyPanel(state: AppState) {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Bottom) {
-        PanelTitle("Sky", SKY_VARIANTS.getOrNull(state.variant)?.name ?: "")
+        val cur = SKY_VARIANTS.getOrNull(state.variant)
+        val group = cur?.group ?: "Liquids"
+        PanelTitle(group, cur?.name ?: "")
         Gap(4.dp)
         LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            itemsIndexed(SKY_VARIANTS.filter { !it.hidden }) { _, v ->
-                Poster(if (v.id >= 2) "thumbs/sky_${v.id}.jpg" else null, v.name, state.character == 0 && state.variant == v.id, Color(v.accent1), Color(v.accent2), skyStyle = v.id) {
+            itemsIndexed(SKY_VARIANTS.filter { !it.hidden && it.group == group }) { _, v ->
+                Poster("thumbs/sky_${v.id}.jpg", v.name, state.character == 0 && state.variant == v.id, Color(v.accent1), Color(v.accent2), skyStyle = v.id) {
                     state.applyCharacter(0); state.applyVariant(v.id)
                 }
             }

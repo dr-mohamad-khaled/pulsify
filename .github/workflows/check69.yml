@@ -1,0 +1,57 @@
+name: 6.9 check
+
+on:
+  push:
+    branches: [v6.9]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+      - name: Build debug APK
+        run: |
+          gradle :app:assembleDebug --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk pulsify-v3.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screenpals-6.9-apk
+          path: pulsify-v3.apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Check on emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 4096M
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: bash ci/check69.sh
+      - name: Push results to a branch
+        if: always()
+        run: |
+          mkdir -p c69
+          git config user.name "ci"; git config user.email "ci@users.noreply.github.com"
+          git checkout --orphan v6.9-check-out
+          git rm -rfq --cached . >/dev/null
+          git add -f c69
+          git commit -qm "check ${{ github.run_number }}"
+          git push -f origin v6.9-check-out

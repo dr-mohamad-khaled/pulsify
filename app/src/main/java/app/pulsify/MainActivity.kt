@@ -143,7 +143,11 @@ class MainActivity : ComponentActivity() {
 private fun App(start: Screen = Screen.HOME) {
     var intro by remember { mutableStateOf(!Pulse.prefs.introSeen) }
     if (intro) {
-        app.pulsify.ui.IntroScreen { id -> Pulse.prefs.introSeen = true; Pulse.prefs.video = -1; Pulse.prefs.character = id; Pulse.prefs.commitActive(); intro = false }
+        app.pulsify.ui.IntroScreen { p ->
+            Pulse.prefs.introSeen = true; Pulse.prefs.video = -1; Pulse.prefs.character = p.id; Pulse.prefs.style = p.style
+            Pulse.prefs.coat = 0; Pulse.prefs.env = 0; if (p.id == 0) Pulse.prefs.variant = p.variant
+            Pulse.prefs.commitActive(); intro = false
+        }
         return
     }
     // then, once, everything it needs (each with its reason): music, staying alive, Xiaomi's battery saver

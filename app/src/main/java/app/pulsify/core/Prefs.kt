@@ -98,6 +98,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean(K_SAVER, false)
         set(v) = sp.edit().putBoolean(K_SAVER, v).apply()
 
+    /** Frame-rate cap for the live wallpaper: 60, 40 or 30 (an old "battery saver" on means 30). */
+    var maxFps: Int
+        get() = sp.getInt(K_FPS, if (batterySaver) 30 else 60)
+        set(v) = sp.edit().putInt(K_FPS, v).apply()
+
     var shuffleOnUnlock: Boolean
         get() = sp.getBoolean(K_SHUFFLE, false)
         set(v) = sp.edit().putBoolean(K_SHUFFLE, v).apply()
@@ -195,6 +200,7 @@ class Prefs(context: Context) {
         const val K_BRIGHT = "brightness"
         const val K_MUSIC = "musicReact"
         const val K_SAVER = "batterySaver"
+        const val K_FPS = "maxFps"
         const val K_SHUFFLE = "shuffleOnUnlock"
         const val K_XP = "bondXp"
         const val K_STREAK = "streak"

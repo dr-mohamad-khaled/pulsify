@@ -108,7 +108,8 @@ class GlLoop(
     private val worldOn: Boolean get() = paintedWorld(input.world) && input.video < 0 && worldState == 1
     private val video = VideoScene(context)
     val input = SceneInput()
-    @Volatile var batterySaver = false
+    /** Frame-rate cap from Settings: 60, 40 or 30 (30 also idles at 20). */
+    @Volatile var maxFps = 60
     /** Widget creatures (home-screen friends), when this loop has a feed of them. */
     val buddies = BuddyLayer(context)
     var buddyFeed: BuddyFeed?
@@ -566,11 +567,11 @@ class GlLoop(
         val busy = (if (worldOn) world.busy else scene.busy) || active?.busy == true || buddies.busy || abs(lag) > 0.001f || abs(pageVel) > 0.05f
         // Frame budget: full rate while anything moves fast, a steady lower rate when calm.
         targetFps = when {
-            batterySaver -> if (busy || audioActive) 30 else 20
+            maxFps <= 30 -> if (busy || audioActive) 30 else 20
             busy || audioActive -> 60
             input.mood == Mood.NIGHT -> 30
             else -> 40
-        }.let { if (fpsCap > 0 && !touching) minOf(it, fpsCap) else it }
+        }.let { minOf(it, maxOf(20, maxFps)) }.let { if (fpsCap > 0 && !touching) minOf(it, fpsCap) else it }
         // Render on a fixed whole number of vsyncs so the rhythm is even.
         val hz = 1e9f / vsyncNs
         val every = if (targetFps >= 60) maxOf(1, (hz / 60f + 0.15f).toInt()) else maxOf(1, Math.round(hz / targetFps))

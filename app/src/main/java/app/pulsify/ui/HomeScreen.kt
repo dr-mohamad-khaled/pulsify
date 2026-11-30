@@ -99,7 +99,7 @@ fun HomeScreen(state: AppState, onOpenStudio: () -> Unit, onSettings: () -> Unit
             val ctx = LocalContext.current
             val have = remember { (try { ctx.assets.list("thumbs") } catch (_: Exception) { null })?.toSet() ?: emptySet() }
             val cards = remember {
-                app.pulsify.engine.CREATURES.filter { it.id != 8 && it.id != app.pulsify.engine.DROP_ID }.flatMap { cr ->
+                app.pulsify.engine.CREATURES.filter { it.id !in OWN_SHELF }.flatMap { cr ->
                     if (cr.styles.size <= 1) listOf(Triple(cr, -1, cr.name))
                     else cr.styles.mapIndexed { i, n -> Triple(cr, i, n) }
                 }
@@ -111,6 +111,22 @@ fun HomeScreen(state: AppState, onOpenStudio: () -> Unit, onSettings: () -> Unit
                         "thumbs/" + (if (i >= 0 && own in have) own else "creature_${cr.id}.jpg"), n, cr.line, Color(cr.accent),
                         live = state.isActive(cr.id, i),
                     ) { state.applyCharacter(cr.id); if (i >= 0) state.applyStyle(i); onOpenStudio() }
+                }
+            }
+        }
+        // the fish (Deep Sea) and the astronauts (Lost in Space) get shelves of their own
+        for ((id, title, pitch) in listOf(
+            Triple(5, "Deep Sea", "Anglerfish, betta, clownfish and a whole aquarium. They follow your finger."),
+            Triple(app.pulsify.engine.COSMO_ID, "Lost in Space", "Astronauts adrift among the stars. Tap them, fling them, swipe them to the next page."),
+        )) {
+            val cr = app.pulsify.engine.creatureInfo(id) ?: continue
+            item(key = "own_$id") {
+                Shelf(title, pitch, Modifier.enter(3)) {
+                    itemsIndexed(cr.styles.ifEmpty { listOf(cr.name) }) { i, n ->
+                        PosterCard("thumbs/creature_${cr.id}_$i.jpg", n, cr.line, Color(cr.accent), live = state.isActive(cr.id, i)) {
+                            state.applyCharacter(cr.id); state.applyStyle(i); onOpenStudio()
+                        }
+                    }
                 }
             }
         }
@@ -154,7 +170,7 @@ fun HomeScreen(state: AppState, onOpenStudio: () -> Unit, onSettings: () -> Unit
             }
         }
         item {
-            Shelf("Shadows", "Grins in the dark. Only the eyes and teeth light up.", Modifier.enter(4)) {
+            Shelf("Phantoms", "Grins in the dark. Only the eyes and teeth light up.", Modifier.enter(4)) {
                 itemsIndexed(app.pulsify.engine.SHADOW_LOOKS) { i, l ->
                     PosterCard(
                         "thumbs/shadow_$i.jpg", l.name, "Touch it. Poke an eye. Leave it alone…", Color(l.line),
@@ -172,11 +188,14 @@ fun HomeScreen(state: AppState, onOpenStudio: () -> Unit, onSettings: () -> Unit
                 }
             }
         }
-        item {
-            Shelf("Skies", "Just the sky, reacting to touch and music", Modifier.enter(5)) {
-                items(SKY_VARIANTS.filter { !it.hidden }) { v ->
+        for ((group, pitch) in listOf(
+            "Liquids" to "Thick, slow liquids. Every touch sends a few rings that roll off the screen.",
+            "Fireworks" to "A calm show on its own. Drag your finger and launch your own across the sky.",
+        )) item(key = "sky_$group") {
+            Shelf(group, pitch, Modifier.enter(5)) {
+                items(SKY_VARIANTS.filter { !it.hidden && it.group == group }) { v ->
                     PosterCard(
-                        if (v.id >= 2) "thumbs/sky_${v.id}.jpg" else null, v.name, v.tagline, Color(v.accent1),
+                        "thumbs/sky_${v.id}.jpg", v.name, v.tagline, Color(v.accent1),
                         live = state.isActiveSky(v.id), sky = v.id, sky2 = Color(v.accent2),
                     ) { state.applyCharacter(0); state.applyVariant(v.id); onOpenStudio() }
                 }
@@ -454,3 +473,6 @@ private fun CrashCard() {
 
 /** Accent per Droppy liquid card: water, honey, lava, slime, mercury, galaxy. */
 private val DROP_CARD_COLORS = longArrayOf(0xFF6EC8FF, 0xFFFFB13B, 0xFFFF5A1F, 0xFF7CF25A, 0xFFD8DEE8, 0xFFB06BFF).map { it.toInt() }
+
+/** Creatures with a shelf of their own (Bots, Droppy, Deep Sea, Lost in Space), left out of "Creatures". */
+private val OWN_SHELF = setOf(8, app.pulsify.engine.DROP_ID, 5, app.pulsify.engine.COSMO_ID)

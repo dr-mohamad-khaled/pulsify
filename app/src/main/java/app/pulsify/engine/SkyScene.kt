@@ -164,6 +164,7 @@ class SkyScene(private val context: Context, var listener: SceneListener? = null
     /** A tap from Compose (the home hero card), in normalised coordinates. */
     fun tapAt(nx: Float, ny: Float) {
         sinceTouch = 0f
+        fieldScene?.let { f -> (f as? FieldScene)?.tap(nx, ny); (f as? FireworksScene)?.tap(nx, ny); return }
         tap(toUvX(nx), toUvY(ny))
     }
 
@@ -287,15 +288,20 @@ class SkyScene(private val context: Context, var listener: SceneListener? = null
         colorsInit = true
     }
 
-    // Liquid Obsidian / Neon Light Play live in their own simulated field.
-    private var fieldScene: FieldScene? = null
-    private fun ensureField(v: Int): FieldScene? {
-        val want = if (v == FieldScene.LIQUID || v == FieldScene.NEON) v else -1
+    // Liquids, Neon Light Play and Fireworks live in their own full-screen scenes.
+    private var fieldScene: FullScene? = null
+    private fun ensureField(v: Int): FullScene? {
+        val liquid = app.pulsify.core.liquidOf(v); val fw = app.pulsify.core.fireworksOf(v)
+        val want = when { liquid >= 0 -> FieldScene.LIQUID; v == FieldScene.NEON -> FieldScene.NEON; fw >= 0 -> FireworksScene.KIND; else -> -1 }
         val f = fieldScene
         if (f != null && f.kind != want) { f.release(); fieldScene = null }
-        if (want >= 0 && fieldScene == null) fieldScene = try { FieldScene(want).also { it.create(); it.size(w, h) } } catch (t: Throwable) {
+        if (want >= 0 && fieldScene == null) fieldScene = try {
+            (if (want == FireworksScene.KIND) FireworksScene() else FieldScene(want)).also { it.create(); it.size(w, h) }
+        } catch (t: Throwable) {
             app.pulsify.core.CrashLog.note("field: ${t.message}"); null
         }
+        (fieldScene as? FieldScene)?.look = liquid.coerceAtLeast(0)
+        (fieldScene as? FireworksScene)?.palette = fw.coerceAtLeast(0)
         return fieldScene
     }
 
@@ -361,7 +367,7 @@ class SkyScene(private val context: Context, var listener: SceneListener? = null
 
     /** True while something on screen is still moving fast enough to need 60 fps. */
     val busy: Boolean
-        get() = fieldScene != null || touchDown || sinceTouch < 2f || shootActive || showerLeft > 0 || wish > 0f
+        get() = fieldScene?.busy ?: (touchDown || sinceTouch < 2f || shootActive || showerLeft > 0 || wish > 0f)
 
     // The Nebula is painted procedurally, once, into a texture (no pictures): a heavy shader
     // run in a few strips over several frames so nothing stalls. The sky shader then animates

@@ -23,6 +23,8 @@ data class Settings(
     val active: Prefs.Active? = null,
     /** The user-photo world of the draft and of the live wallpaper (see [Prefs.userBgKey]). */
     val userBg: String = "",
+    /** Frame-rate cap of the live wallpaper (60, 40, 30). */
+    val maxFps: Int = 60,
     val activeUserBg: String = "",
 )
 
@@ -40,6 +42,8 @@ object Pulse {
     @Volatile var previewHour: Float = -1f
     @Volatile var previewCharging = false
     @Volatile var previewLowBattery = false
+    /** Intro demos: a battery level for the preview (-1: the real one). */
+    @Volatile var previewBattery = -1f
     /** Debug portrait shots: everyday look, never charging or low. */
     @Volatile var forceCalm = false
 
@@ -87,6 +91,7 @@ object Pulse {
             active = prefs.active,
             userBg = prefs.userBgKey(prefs.character, prefs.style),
             activeUserBg = prefs.active.let { prefs.userBgKey(it.character, it.style) },
+            maxFps = prefs.maxFps,
         )
     }
 
@@ -147,7 +152,7 @@ object Pulse {
             else -> Mood.NIGHT
         }
         i.charging = !forceCalm && ((preview && previewCharging) || device.charging)
-        i.battery = device.batteryLevel
+        i.battery = if (preview && previewBattery >= 0f) previewBattery else device.batteryLevel
         i.lowBattery = !forceCalm && ((preview && previewLowBattery) || (device.batteryLevel < 0.15f && !device.charging))
         audio.sample(i.audio, dt)
     }

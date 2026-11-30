@@ -25,13 +25,15 @@ object Gl {
         return s
     }
 
-    fun program(vs: String, fs: String): Int {
+    /** Links a program; aPos is attribute 0, [attrs] (if any) get 1, 2, ... */
+    fun program(vs: String, fs: String, vararg attrs: String): Int {
         val p = GLES20.glCreateProgram()
         val v = shader(GLES20.GL_VERTEX_SHADER, vs)
         val f = shader(GLES20.GL_FRAGMENT_SHADER, fs)
         GLES20.glAttachShader(p, v)
         GLES20.glAttachShader(p, f)
         GLES20.glBindAttribLocation(p, 0, "aPos")
+        attrs.forEachIndexed { i, a -> GLES20.glBindAttribLocation(p, i + 1, a) }
         GLES20.glLinkProgram(p)
         val ok = IntArray(1)
         GLES20.glGetProgramiv(p, GLES20.GL_LINK_STATUS, ok, 0)

@@ -41,6 +41,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -86,10 +87,13 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /*
- * The intro: five pages on pure black. A parrot flies in and lands under the logo; a phantom finger
- * pokes the duckling; a spectrum dances around Mochi; the Pharaohs fly in one after another under
- * glowing gold marks; and the cast lines up so you pick your first friend.
- * (Browser preview: "Screenpals — New intro".)
+ * The intro: five pages on pure black.
+ *  1. Screenpals: the logo springs in and a parrot lands under it.
+ *  2. Interactive: a phone with a real pal running in it (the same engine as the wallpaper). Touch it.
+ *  3. Music and status: the same phone plays out low battery, charging, then a bot dancing to music.
+ *  4. Super wallpapers: a statue on a lock screen; the phone wakes, unlocks, and every swipe flies the camera.
+ *  5. Pick who moves in first: the whole cast, nothing picked until you pick.
+ * Only the page you are on runs the engine; the others show a still.
  */
 
 private val LAV = Color(0xFFCDB4FF); private val AMB = Color(0xFFFFB36B); private val VIO = Color(0xFF9D4EDD); private val MINT = Color(0xFF4ADE80)
@@ -97,13 +101,41 @@ private val OUT = CubicBezierEasing(.2f, .9f, .2f, 1f)
 
 private class Page(val over: String, val l1: String, val l2: String, val body: String, val acc: Color)
 private val PAGES = listOf(
-    Page("Live wallpapers", "Your wallpaper,", "alive.", "Creatures and super wallpapers that notice your touch, your music and your day.", LAV),
-    Page("Touch", "Poke it.", "It pokes back.", "Its eyes follow your finger. Pick it up, fling it, watch it tumble and get back up.", AMB),
-    Page("Music", "It hears", "your music.", "Bass makes it bounce, beats make it dance. Whatever you're playing.", VIO),
-    Page("Pharaohs", "Unlock.", "Watch it fly in.", "Turn the screen on and it zooms in. Unlock and the camera flies around it. Every page, a new angle.", AMB),
-    Page("Pure black", "Pick your", "first friend.", "True black pixels stay off on AMOLED screens, so it looks alive and sips battery.", LAV),
+    Page("Screenpals", "Your phone has", "a personality now.", "Real-time pals living inside your home screen.", LAV),
+    Page("Interactive live wallpapers", "Tap, drag, or fling.", "They actually react.", "Right there on your home screen. Go on, touch one.", AMB),
+    Page("Music and status", "Dances to your music.", "Reacts to your phone.", "Low battery, charging, a song coming on: your pal notices all of it.", VIO),
+    Page("Super wallpapers", "The next stage of", "interactive wallpapers.", "Every unlock is a cinematic scene. Every swipe is a new perspective.", AMB),
+    Page("Battery efficient · zero slowdowns", "Pick who moves in", "first.", "Built to stay fast and light on battery.", LAV),
 )
-private val CAST = listOf(1 to "Mochi", 4 to "Kiwi", 10 to "Snowy", 5 to "Glowy", 6 to "Gromble", 8 to "Bolt", 9 to "Gloop", 11 to "Cosmo")
+
+/** One pal on the pick page: what it sets (character, style, liquid variant) and its card. */
+class IntroPick(val id: Int, val style: Int, val variant: Int, val name: String, val pic: String)
+private val CAST = listOf(
+    IntroPick(15, 0, 0, "Droppy", "thumbs/creature_15_0.jpg"),
+    IntroPick(1, 0, 0, "Jelly Bean", "thumbs/creature_1_0.jpg"),
+    IntroPick(8, 0, 0, "Bots", "thumbs/creature_8_0.jpg"),
+    IntroPick(4, 0, 0, "Kiwi", "thumbs/creature_4.jpg"),
+    IntroPick(10, 0, 0, "Snowy", "thumbs/creature_10.jpg"),
+    IntroPick(5, 1, 0, "Deep Sea", "thumbs/creature_5_1.jpg"),
+    IntroPick(6, 0, 0, "Reaper", "thumbs/creature_6_0.jpg"),
+    IntroPick(9, 0, 0, "Gloop Gang", "thumbs/creature_9.jpg"),
+    IntroPick(11, 0, 0, "Lost in Space", "thumbs/creature_11_0.jpg"),
+    IntroPick(14, 0, 0, "Pharaohs", "thumbs/statue_0.jpg"),
+    IntroPick(13, 0, 0, "Phantoms", "thumbs/shadow_0.jpg"),
+    IntroPick(0, 0, 3, "Liquids", "thumbs/sky_3.jpg"),
+)
+
+/** Points the in-app preview at one pal (the draft; the live wallpaper is untouched). */
+private fun showPal(id: Int, style: Int, variant: Int = 3) {
+    val p = app.pulsify.core.Pulse.prefs
+    p.video = -1; p.character = id; p.style = style; p.env = 0; p.coat = 0; p.variant = variant
+}
+
+/** Clears every demo override the intro used. */
+private fun resetDemos() {
+    val P = app.pulsify.core.Pulse
+    P.previewCharging = false; P.previewLowBattery = false; P.previewBattery = -1f; P.audio.silentDemo = false
+}
 
 @Composable
 private fun asset(path: String, max: Int): ImageBitmap? {
@@ -121,13 +153,15 @@ private fun clock(): Float {
 }
 
 @Composable
-fun IntroScreen(onDone: (character: Int) -> Unit) {
+fun IntroScreen(onDone: (IntroPick) -> Unit) {
     val pager = rememberPagerState { PAGES.size }
     val scope = rememberCoroutineScope()
-    var pick by remember { mutableIntStateOf(1) }
+    var pick by remember { mutableStateOf<IntroPick?>(null) }
+    var nudge by remember { mutableIntStateOf(0) }
     val page = pager.currentPage
     val last = page == PAGES.size - 1
     val acc = PAGES[page].acc
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { resetDemos() } }
     PulsifyTheme(if (last) AMB else LAV, AMB) {
         val c = LocalPulse.current
         val accA by androidx.compose.animation.animateColorAsState(acc, tween(900), label = "acc")
@@ -152,6 +186,7 @@ fun IntroScreen(onDone: (character: Int) -> Unit) {
                 HorizontalPager(pager, Modifier.weight(1f)) { i ->
                     val p = PAGES[i]
                     val on = pager.currentPage == i && !pager.isScrollInProgress || (pager.currentPage == i && abs(pager.currentPageOffsetFraction) < .2f)
+                    val settled = pager.settledPage == i
                     val off = (pager.currentPage - i) + pager.currentPageOffsetFraction
                     Column(Modifier.fillMaxSize()) {
                         Box(Modifier.fillMaxWidth().weight(1f).graphicsLayer {
@@ -160,10 +195,10 @@ fun IntroScreen(onDone: (character: Int) -> Unit) {
                         }, contentAlignment = Alignment.Center) {
                             when (i) {
                                 0 -> LogoStage(on)
-                                1 -> TouchStage(on)
-                                2 -> MusicStage(on)
-                                3 -> StatueStage(on)
-                                else -> PickStage(on, pick) { pick = it }
+                                1 -> TouchStage(settled)
+                                2 -> StatusStage(settled)
+                                3 -> SuperStage(settled)
+                                else -> PickStage(on, pick, nudge) { pick = it }
                             }
                         }
                         Copy(p, on)
@@ -171,9 +206,11 @@ fun IntroScreen(onDone: (character: Int) -> Unit) {
                 }
                 Column(Modifier.padding(horizontal = 22.dp)) {
                     Gap(18.dp)
-                    val name = creatureInfo(pick)?.name ?: "Mochi"
-                    GlowButton(if (last) "Start with $name" else "Next", Modifier.fillMaxWidth()) {
-                        if (last) onDone(pick) else scope.launch { pager.animateScrollToPage(page + 1, animationSpec = tween(800, easing = CubicBezierEasing(.7f, 0f, .2f, 1f))) }
+                    val chosen = pick
+                    GlowButton(if (!last) "Next" else if (chosen == null) "Pick your first Screen Pal" else "Start with ${chosen.name}", Modifier.fillMaxWidth()) {
+                        if (!last) scope.launch { pager.animateScrollToPage(page + 1, animationSpec = tween(800, easing = CubicBezierEasing(.7f, 0f, .2f, 1f))) }
+                        else if (chosen == null) nudge++
+                        else { resetDemos(); onDone(chosen) }
                     }
                     Gap(10.dp)
                     Text("By continuing you agree to the Terms and the Privacy Policy (Settings).", style = T.micro.copy(fontSize = 11.sp), color = Color(0xFF6C6580),
@@ -185,7 +222,7 @@ fun IntroScreen(onDone: (character: Int) -> Unit) {
     }
 }
 
-/** Overline, a two-line headline that rises line by line, and the copy fading in after it. */
+/** Overline, a two-line headline that rises line by line (sized to fit the screen), and the copy fading in after it. */
 @Composable
 private fun Copy(p: Page, on: Boolean) {
     val c = LocalPulse.current
@@ -194,18 +231,29 @@ private fun Copy(p: Page, on: Boolean) {
         if (on) { launch { a1.animateTo(1f, tween(900, easing = OUT)) }; launch { delay(80); a2.animateTo(1f, tween(900, easing = OUT)) }; launch { delay(250); a3.animateTo(1f, tween(800, easing = OUT)) } }
         else { a1.snapTo(0f); a2.snapTo(0f); a3.snapTo(0f) }
     }
-    Column(Modifier.padding(horizontal = 26.dp)) {
-        Text(p.over.uppercase(), style = T.micro.copy(fontSize = 11.sp, letterSpacing = .14.em, fontWeight = FontWeight.Bold), color = p.acc,
-            modifier = Modifier.graphicsLayer { alpha = a3.value; translationY = (1 - a3.value) * 40f })
-        Gap(12.dp)
-        for ((line, a) in listOf(p.l1 to a1, p.l2 to a2)) {
-            Box(Modifier.clip(RoundedCornerShape(0.dp))) {
-                Text(line, style = T.display, color = c.text, maxLines = 1, modifier = Modifier.graphicsLayer { translationY = (1 - a.value) * size.height * 1.1f; alpha = .2f + .8f * a.value })
-            }
+    BoxWithConstraints(Modifier.padding(horizontal = 26.dp)) {
+        // one size for both lines: as big as the longer line allows, at most the display size
+        val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+        val d = LocalDensity.current
+        val fit = remember(p, maxWidth) {
+            val w = maxOf(measurer.measure(p.l1, T.display).size.width, measurer.measure(p.l2, T.display).size.width).toFloat()
+            val avail = with(d) { maxWidth.toPx() }
+            if (w <= avail) 1f else (avail / w) * 0.98f
         }
-        Gap(12.dp)
-        Text(p.body, style = T.body, color = c.sub, modifier = Modifier.graphicsLayer { alpha = a3.value; translationY = (1 - a3.value) * 40f })
-        Gap(8.dp)
+        val style = T.display.copy(fontSize = T.display.fontSize * fit, lineHeight = T.display.lineHeight * fit)
+        Column {
+            Text(p.over.uppercase(), style = T.micro.copy(fontSize = 11.sp, letterSpacing = .14.em, fontWeight = FontWeight.Bold), color = p.acc,
+                modifier = Modifier.graphicsLayer { alpha = a3.value; translationY = (1 - a3.value) * 40f })
+            Gap(12.dp)
+            for ((line, a) in listOf(p.l1 to a1, p.l2 to a2)) {
+                Box(Modifier.clip(RoundedCornerShape(0.dp))) {
+                    Text(line, style = style, color = c.text, maxLines = 1, softWrap = false, modifier = Modifier.graphicsLayer { translationY = (1 - a.value) * size.height * 1.1f; alpha = .2f + .8f * a.value })
+                }
+            }
+            Gap(12.dp)
+            Text(p.body, style = T.body, color = c.sub, modifier = Modifier.graphicsLayer { alpha = a3.value; translationY = (1 - a3.value) * 40f })
+            Gap(8.dp)
+        }
     }
 }
 
@@ -274,175 +322,249 @@ private fun LogoStage(on: Boolean) {
     }
 }
 
-// ------------------------------------------------------------------ 2: a phantom finger pokes the duckling
+
+// ------------------------------------------------------------------ the phone and a live pal in it
+
+/** A phone outline: black screen, thin lit edge, a camera hole. */
 @Composable
-private fun TouchStage(on: Boolean) {
-    val duck = asset("intro/duck.png", 380)
-    val squash = remember { Animatable(0f) }
-    val finger = remember { Animatable(0f) }      // 0 off-screen .. 1 on the duck
-    val tap = remember { Animatable(0f) }         // ripple + bubble life 0..1
-    var bubble by remember { mutableStateOf(0f) }
-    val scope = rememberCoroutineScope()
-    fun poke() = scope.launch { launch { squash.snapTo(0f); squash.animateTo(1f, tween(700, easing = LinearEasing)) }; launch { tap.snapTo(0f); tap.animateTo(1f, tween(1100, easing = LinearEasing)) } }
-    LaunchedEffect(on) {
-        if (!on) { finger.snapTo(0f); return@LaunchedEffect }
-        while (true) {
-            finger.snapTo(0f); finger.animateTo(1f, tween(900, easing = CubicBezierEasing(.3f, .8f, .3f, 1f)))
-            poke(); delay(350); finger.animateTo(1.4f, tween(400)); delay(1500)
-        }
-    }
-    val chips = remember { Animatable(0f) }
-    LaunchedEffect(on) { if (on) chips.animateTo(1f, tween(700, easing = OUT)) else chips.snapTo(0f) }
-    BoxWithConstraints(Modifier.fillMaxSize().pressable(scaleDown = 1f) { poke() }) {
-        val W = maxWidth; val H = maxHeight
-        Row(Modifier.align(Alignment.TopCenter), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("Tap", "Carry & throw", "Hold for a hug").forEachIndexed { i, s ->
-                val a = ((chips.value * 1.6f) - i * .2f).coerceIn(0f, 1f)
-                Text(s, style = T.small, color = Color(0xFFD9D2EA), modifier = Modifier.graphicsLayer { alpha = a; translationY = (1 - a) * 30f }
-                    .clip(RoundedCornerShape(14.dp)).background(Color(0xA61E192B)).border(1.dp, Color.White.copy(alpha = .08f), RoundedCornerShape(14.dp)).padding(horizontal = 12.dp, vertical = 7.dp))
-            }
-        }
-        // floor glow
-        Canvas(Modifier.align(Alignment.BottomCenter).width(240.dp).height(36.dp)) {
-            drawOval(Brush.radialGradient(listOf(AMB.copy(alpha = .35f), Color.Transparent), radius = size.width / 2), size = size)
-        }
-        if (duck != null) {
-            val q = squash.value
-            // squash & stretch: squash 18%, spring up, settle
-            val sx = when { q < .18f -> 1 + .18f * q / .18f; q < .45f -> 1.18f - .28f * (q - .18f) / .27f; q < .7f -> .9f + .14f * (q - .45f) / .25f; else -> 1.04f - .04f * (q - .7f) / .3f }
-            val sy = 2f - sx
-            val up = if (q in .18f..1f) sin((q - .18f) / .82f * PI.toFloat()) * 26f else 0f
-            Image(duck, null, Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp).width(190.dp).aspectRatio(duck.width.toFloat() / duck.height).graphicsLayer {
-                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(.5f, 1f); scaleX = if (q > 0f && q < 1f) sx else 1f; scaleY = if (q > 0f && q < 1f) sy else 1f; translationY = -up * density
-            })
-        }
-        // the quack bubble
-        val b = tap.value
-        if (b > 0f && b < 1f) {
-            val a = if (b < .25f) b / .25f else if (b > .8f) (1 - b) / .2f else 1f
-            val s = if (b < .25f) .4f + .7f * (b / .25f) else if (b < .4f) 1.1f - .1f * ((b - .25f) / .15f) else 1f
-            Text("Quack!", style = T.bodyStrong.copy(fontWeight = FontWeight.ExtraBold), color = Color(0xFF0D0A14), modifier = Modifier.align(Alignment.TopEnd).padding(top = H * .14f, end = W * .1f)
-                .graphicsLayer { alpha = a; scaleX = s; scaleY = s; rotationZ = -8f * (1 - s.coerceAtMost(1f)); translationY = -(b - .8f).coerceAtLeast(0f) * 70f }
-                .clip(RoundedCornerShape(18.dp)).background(Color.White).padding(horizontal = 14.dp, vertical = 8.dp))
-        }
-        // phantom finger + ripple
-        Canvas(Modifier.fillMaxSize()) {
-            val tx = size.width * .62f; val ty = size.height * .55f
-            val f = finger.value.coerceAtMost(1f); val gone = (finger.value - 1f).coerceAtLeast(0f) / .4f
-            val fx = size.width * .95f + (tx - size.width * .95f) * f; val fy = size.height * .95f + (ty - size.height * .95f) * f
-            val alpha = (f * 3f).coerceAtMost(1f) * (1 - gone)
-            if (alpha > 0f) {
-                drawCircle(LAV.copy(alpha = .35f * alpha), radius = 40.dp.toPx(), center = Offset(fx, fy))
-                drawCircle(Color.White.copy(alpha = .14f * alpha), radius = 28.dp.toPx() * (if (b in 0f..0.15f) .85f else 1f), center = Offset(fx, fy))
-                drawCircle(Color.White.copy(alpha = .7f * alpha), radius = 28.dp.toPx(), center = Offset(fx, fy), style = Stroke(1.5.dp.toPx()))
-            }
-            if (b > 0f && b < .75f) { val r = b / .75f; drawCircle(AMB.copy(alpha = 1 - r), radius = 10.dp.toPx() * (1 + 6 * r), center = Offset(tx, ty), style = Stroke(2.dp.toPx())) }
-        }
+private fun PhoneFrame(modifier: Modifier, content: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit) {
+    Box(
+        modifier.aspectRatio(9f / 19.5f).clip(RoundedCornerShape(30.dp)).background(Color.Black)
+            .border(1.5.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = .3f), Color.White.copy(alpha = .06f))), RoundedCornerShape(30.dp)),
+    ) {
+        content()
+        Box(Modifier.align(Alignment.TopCenter).padding(top = 9.dp).size(9.dp).clip(CircleShape).background(Color(0xFF111015)))
     }
 }
 
-// ------------------------------------------------------------------ 3: a radial spectrum around Mochi
+/** The real engine (only while [live]) over a still of the same pal, so a page never opens on black. */
 @Composable
-private fun MusicStage(on: Boolean) {
-    val mochi = asset("thumbs/creature_1.jpg", 300)
+private fun LivePal(live: Boolean, still: String, onLoop: (app.pulsify.engine.GlLoop) -> Unit = {}, scale: Float = .6f) {
+    val pic = asset(still, 500)
+    Box(Modifier.fillMaxSize()) {
+        if (pic != null) Image(pic, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        if (live) LiveSky(Modifier.fillMaxSize(), renderScale = scale, interactive = true, fpsCap = 0, onLoop = onLoop)
+    }
+}
+
+@Composable
+private fun Chip(text: String, on: Boolean, color: Color, onClick: (() -> Unit)? = null) {
+    val bg by androidx.compose.animation.animateColorAsState(if (on) color else Color(0xA61E192B), tween(350), label = "chip")
+    val fg by androidx.compose.animation.animateColorAsState(if (on) Color(0xFF0D0A14) else Color(0xFFD9D2EA), tween(350), label = "chipfg")
+    Text(text, style = T.small.copy(fontWeight = FontWeight.Bold), color = fg,
+        modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(bg).border(1.dp, Color.White.copy(alpha = if (on) 0f else .08f), RoundedCornerShape(14.dp))
+            .then(if (onClick != null) Modifier.pressable(scaleDown = .94f, onClick = onClick) else Modifier).padding(horizontal = 12.dp, vertical = 7.dp))
+}
+
+// ------------------------------------------------------------------ 2: touch a real pal
+private val TOUCH_PALS = listOf(Triple(15, 0, "Droppy"), Triple(1, 0, "Jelly Bean"), Triple(8, 1, "Bot"))
+private val TOUCH_STILLS = listOf("thumbs/creature_15_0.jpg", "thumbs/creature_1_0.jpg", "thumbs/creature_8_1.jpg")
+
+@Composable
+private fun TouchStage(live: Boolean) {
+    var sel by remember { mutableIntStateOf(0) }
+    LaunchedEffect(live, sel) { if (live) { resetDemos(); val (id, st) = TOUCH_PALS[sel]; showPal(id, st) } }
     val t = clock()
-    val lv = remember { FloatArray(64) }
-    val beatPh = t * 2.07f
-    val beat = max(0f, cos(beatPh * PI.toFloat() * 2f)).pow(8)
-    val hat = max(0f, cos(beatPh * PI.toFloat() * 4f + 1f)).pow(12)
-    if (on) for (i in 0 until 64) {
-        val f = i / 64f
-        val tg = (if (f < .2f) beat * (1 - f * 2) else 0f) + (.25f + .35f * sin(t * 3.3f + i * .7f) * sin(t * 5.9f + i)) * (if (f > .15f && f < .7f) 1f else .4f) + (if (f > .6f) hat * .8f else 0f)
-        lv[i] += (max(.05f, tg) - lv[i]) * .25f
-    }
-    val badge = remember { Animatable(0f) }
-    LaunchedEffect(on) { if (on) { delay(600); badge.animateTo(1f, tween(600)) } else badge.snapTo(0f) }
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Text("AUDIO SYNC ON", style = T.micro.copy(fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = .08.em), color = MINT,
-            modifier = Modifier.align(Alignment.TopCenter).padding(top = 24.dp).graphicsLayer { alpha = badge.value }.clip(RoundedCornerShape(12.dp)).background(Color(0xFF1A2E2B)).padding(horizontal = 12.dp, vertical = 7.dp))
-        Canvas(Modifier.size(340.dp)) {
-            val cx = size.width / 2; val cy = size.height / 2; val u = size.width / 340f
-            for (i in 0 until 64) {
-                val a = i / 64f * 2f * PI.toFloat() - PI.toFloat() / 2
-                val r0 = (75f + beat * 3f) * u; val r1 = r0 + (9f + lv[i] * 55f) * u
-                val p0 = Offset(cx + cos(a) * r0, cy + sin(a) * r0); val p1 = Offset(cx + cos(a) * r1, cy + sin(a) * r1)
-                drawLine(Brush.linearGradient(listOf(VIO, if (i % 2 == 1) AMB else LAV), p0, p1), p0, p1, strokeWidth = 4.5f * u, cap = StrokeCap.Round)
+    Column(Modifier.fillMaxSize().padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+            PhoneFrame(Modifier.fillMaxHeight()) {
+                key(sel) { LivePal(live, TOUCH_STILLS[sel]) }
+                // a soft "touch here" pulse for the first seconds
+                val hint = (1f - ((t - 2.5f) / 1.5f)).coerceIn(0f, 1f)
+                if (hint > 0f) Canvas(Modifier.fillMaxSize()) {
+                    val ph = (t % 1.4f) / 1.4f
+                    val ctr = Offset(size.width * .5f, size.height * .62f)
+                    drawCircle(Color.White.copy(alpha = .5f * (1 - ph) * hint), radius = 14.dp.toPx() + 30.dp.toPx() * ph, center = ctr, style = Stroke(1.5.dp.toPx()))
+                    drawCircle(Color.White.copy(alpha = .22f * hint), radius = 12.dp.toPx(), center = ctr)
+                }
             }
-            drawCircle(Brush.radialGradient(listOf(VIO.copy(alpha = .45f), Color.Transparent), radius = 110f * u), radius = 110f * u)
         }
-        if (mochi != null) Image(mochi, null, contentScale = ContentScale.Crop, modifier = Modifier.size(150.dp).graphicsLayer {
-            val s = 1f + beat * .08f; scaleX = s; scaleY = s; rotationZ = sin(t * 1.7f) * 4f }.clip(CircleShape).border(2.dp, LAV.copy(alpha = .35f), CircleShape))
+        Gap(12.dp)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TOUCH_PALS.forEachIndexed { i, (_, _, n) -> Chip(n, sel == i, AMB) { sel = i } }
+        }
     }
 }
 
-// ------------------------------------------------------------------ 4: the Pharaohs fly in, gold marks glow
-private val GLYPHS = listOf(
-    "M12 2a4 5 0 1 1 0 10a4 5 0 1 1 0-10zM12 12v10M6 14h12", "M2 12q10-9 20 0q-10 9-20 0zM12 9a3 3 0 1 1 0 6a3 3 0 1 1 0-6zM9 16l-2 5M12 17v4",
-    "M12 5a5 6 0 1 1 0 12a5 6 0 1 1 0-12zM12 5v12M4 8l4 3M20 8l-4 3M4 18l4-3M20 18l-4-3", "M12 4a8 8 0 1 1 0 16a8 8 0 1 1 0-16zM12 9a3 3 0 1 1 0 6a3 3 0 1 1 0-6z",
-    "M9 3h6v18H9zM6 7h12M6 11h12M6 15h12", "M12 2q8 8 0 20q-8-12 0-20zM12 4v17",
-)
+// ------------------------------------------------------------------ 3: low battery, charging, a song
 @Composable
-private fun StatueStage(on: Boolean) {
-    val imgs = listOf(asset("thumbs/statue_0.jpg", 520), asset("thumbs/statue_1.jpg", 520), asset("thumbs/statue_2.jpg", 520))
-    val paths = remember { GLYPHS.map { PathParser().parsePathString(it).toPath() } }
-    var cur by remember { mutableIntStateOf(0) }
-    val zoom = remember { Animatable(0f) }
-    val fade = remember { Animatable(1f) }
-    val t = clock()
-    LaunchedEffect(on) {
-        if (!on) return@LaunchedEffect
+private fun StatusStage(live: Boolean) {
+    var phase by remember { mutableIntStateOf(0) }
+    var level by remember { mutableFloatStateOf(.8f) }
+    LaunchedEffect(live) {
+        if (!live) return@LaunchedEffect
+        val P = app.pulsify.core.Pulse
         while (true) {
-            launch { fade.snapTo(0f); fade.animateTo(1f, tween(1100)) }
-            zoom.snapTo(0f); zoom.animateTo(1f, tween(3200, easing = CubicBezierEasing(.2f, .8f, .2f, 1f)))
-            cur = (cur + 1) % 3
+            // the drop shrinks to a bead when the battery is low
+            resetDemos(); showPal(15, 0); phase = 0
+            P.previewLowBattery = true; P.previewBattery = .07f
+            delay(4200)
+            // plugged in: rain falls on it and it grows back
+            P.previewLowBattery = false; P.previewCharging = true; phase = 1
+            val t0 = withFrameNanos { it }
+            while (true) { val s = withFrameNanos { (it - t0) / 1e9f }; P.previewBattery = (.12f + s / 5.2f * .82f).coerceAtMost(.94f); level = P.previewBattery; if (s > 5.2f) break }
+            // a song comes on: a bot dances
+            resetDemos(); showPal(8, 0); phase = 2
+            P.audio.silentDemo = true
+            delay(6000)
         }
     }
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.fillMaxSize()) {
-            val cx = size.width / 2; val cy = size.height / 2
-            paths.forEachIndexed { i, p ->
-                val a = i / paths.size.toFloat() * 2f * PI.toFloat() + .3f
-                val x = cx + cos(a) * 160.dp.toPx(); val y = cy + sin(a) * 200.dp.toPx()
-                val g = .15f + .8f * (.5f + .5f * sin(t * 2.6f + i * 1.1f))
-                translate(x - 13.dp.toPx(), y - 13.dp.toPx() - g * 4f) { scale(26.dp.toPx() / 24f, Offset.Zero) {
-                    drawPath(p, AMB.copy(alpha = g * .35f), style = Stroke(4f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-                    drawPath(p, AMB.copy(alpha = g), style = Stroke(1.6f, cap = StrokeCap.Round, join = StrokeJoin.Round)) } }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { resetDemos() } }
+    Column(Modifier.fillMaxSize().padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+            PhoneFrame(Modifier.fillMaxHeight()) {
+                LivePal(live, if (phase == 2) "thumbs/creature_8_0.jpg" else "thumbs/creature_15_0.jpg")
+                // a little status bar so it reads as a phone
+                Row(Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (phase == 2) Text("♪", style = T.micro, color = Color.White.copy(alpha = .8f))
+                    Spacer(Modifier.width(6.dp))
+                    BatteryGlyph(if (phase == 0) .07f else if (phase == 1) level else .8f, phase == 1, phase == 0)
+                }
             }
         }
-        Box(Modifier.width(250.dp).height(360.dp).clip(RoundedCornerShape(28.dp)).border(1.dp, AMB.copy(alpha = .25f), RoundedCornerShape(28.dp)).background(Color.Black)) {
-            val prev = imgs[(cur + 2) % 3]; val now = imgs[cur]
-            if (prev != null) Image(prev, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().graphicsLayer { alpha = 1f - fade.value; scaleX = 1.04f; scaleY = 1.04f })
-            if (now != null) Image(now, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().graphicsLayer {
-                val z = 1.6f - .56f * zoom.value; scaleX = z; scaleY = z; alpha = fade.value })
-            Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .75f)), radius = 600f)))
+        Gap(12.dp)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Chip("Battery low", phase == 0, Color(0xFFFF6B5B)); Chip("Charging", phase == 1, MINT); Chip("Music on", phase == 2, LAV)
         }
     }
 }
 
-// ------------------------------------------------------------------ 5: pick your first friend
 @Composable
-private fun PickStage(on: Boolean, pick: Int, onPick: (Int) -> Unit) {
+private fun BatteryGlyph(level: Float, charging: Boolean, low: Boolean) {
+    Canvas(Modifier.width(20.dp).height(10.dp)) {
+        val w = size.width - 2.dp.toPx(); val h = size.height
+        drawRoundRect(Color.White.copy(alpha = .7f), size = androidx.compose.ui.geometry.Size(w, h), cornerRadius = androidx.compose.ui.geometry.CornerRadius(2.5.dp.toPx()), style = Stroke(1.dp.toPx()))
+        drawRect(Color.White.copy(alpha = .7f), topLeft = Offset(w + .5.dp.toPx(), h * .3f), size = androidx.compose.ui.geometry.Size(1.5.dp.toPx(), h * .4f))
+        val inner = 2.dp.toPx()
+        drawRoundRect(if (low) Color(0xFFFF5A4F) else if (charging) MINT else Color.White, topLeft = Offset(inner, inner),
+            size = androidx.compose.ui.geometry.Size((w - inner * 2) * level.coerceIn(.04f, 1f), h - inner * 2), cornerRadius = androidx.compose.ui.geometry.CornerRadius(1.dp.toPx()))
+    }
+}
+
+// ------------------------------------------------------------------ 4: lock screen, unlock, swipe
+@Composable
+private fun SuperStage(live: Boolean) {
+    var loop by remember { mutableStateOf<app.pulsify.engine.GlLoop?>(null) }
+    // 0 screen off, 1 lock screen, 2 unlocking, 3 home, 4 swipe
+    var phase by remember { mutableIntStateOf(0) }
+    var pageNo by remember { mutableIntStateOf(0) }
+    val swipe = remember { Animatable(0f) }      // finger travel 0..1
+    val home = remember { Animatable(0f) }       // home-screen icons 0..1
+    val dark = remember { Animatable(1f) }       // screen off
+    LaunchedEffect(live) {
+        if (!live) return@LaunchedEffect
+        resetDemos(); showPal(app.pulsify.engine.STATUE_ID, 0)
+        delay(700)
+        while (true) {
+            phase = 0; pageNo = 0; home.snapTo(0f); dark.snapTo(1f)
+            delay(500)
+            // the screen wakes: the statue punches in
+            phase = 1; loop?.perform("wake"); dark.animateTo(0f, tween(260))
+            delay(2300)
+            // swipe up to unlock: the drone flies round it
+            phase = 2; swipe.snapTo(0f); swipe.animateTo(1f, tween(650, easing = OUT)); loop?.perform("unlock")
+            phase = 3; home.animateTo(1f, tween(500)); delay(2200)
+            // every page, a new angle
+            for (k in 0 until 2) {
+                phase = 4; swipe.snapTo(0f); swipe.animateTo(1f, tween(520, easing = OUT)); loop?.perform("next"); pageNo = (pageNo + 1) % 3
+                phase = 3; delay(2300)
+            }
+            dark.animateTo(1f, tween(300))
+        }
+    }
+    Column(Modifier.fillMaxSize().padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+            PhoneFrame(Modifier.fillMaxHeight()) {
+                LivePal(live, "thumbs/statue_0.jpg", onLoop = { loop = it }, scale = .8f)
+                val h = home.value
+                // lock screen: the time and a lock
+                if (phase <= 2) Column(Modifier.align(Alignment.TopCenter).padding(top = 34.dp).graphicsLayer { alpha = 1f - swipe.value.takeIf { phase == 2 }.let { it ?: 0f } },
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    LockGlyph(open = phase == 2)
+                    Gap(6.dp)
+                    Text("12:34", style = T.hero.copy(fontSize = 40.sp, fontWeight = FontWeight.Light), color = Color.White.copy(alpha = .92f))
+                    Text("Monday, December 1", style = T.micro, color = Color.White.copy(alpha = .7f))
+                }
+                // home screen: icons slide with each swipe
+                if (h > 0f) Column(Modifier.align(Alignment.BottomCenter).padding(bottom = 18.dp).graphicsLayer {
+                    alpha = h; translationX = if (phase == 4) -swipe.value * size.width * .25f else 0f
+                }, horizontalAlignment = Alignment.CenterHorizontally) {
+                    for (r in 0 until 1) Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                        repeat(4) { Box(Modifier.size(22.dp).clip(RoundedCornerShape(7.dp)).background(Color.White.copy(alpha = .16f)).border(.5.dp, Color.White.copy(alpha = .14f), RoundedCornerShape(7.dp))) }
+                    }
+                    Gap(8.dp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        repeat(3) { i -> Box(Modifier.size(5.dp).clip(CircleShape).background(Color.White.copy(alpha = if (i == pageNo) .9f else .3f))) }
+                    }
+                }
+                // the finger: up to unlock, sideways to change page
+                val f = swipe.value
+                if ((phase == 2 || phase == 4) && f < 1f) Canvas(Modifier.fillMaxSize()) {
+                    val a = if (f < .15f) f / .15f else (1f - f) / .85f
+                    val p = if (phase == 2) Offset(size.width * .5f, size.height * (.86f - .38f * f)) else Offset(size.width * (.78f - .5f * f), size.height * .6f)
+                    drawCircle(Color.White.copy(alpha = .28f * a), radius = 16.dp.toPx(), center = p)
+                    drawCircle(Color.White.copy(alpha = .75f * a), radius = 16.dp.toPx(), center = p, style = Stroke(1.5.dp.toPx()))
+                }
+                if (dark.value > 0f) Box(Modifier.fillMaxSize().graphicsLayer { alpha = dark.value }.background(Color.Black))
+            }
+        }
+        Gap(12.dp)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Chip("Screen on", phase == 1, AMB); Chip("Unlock", phase == 2 || (phase == 3 && pageNo == 0), AMB); Chip("Swipe", phase == 4 || (phase == 3 && pageNo > 0), AMB)
+        }
+    }
+}
+
+@Composable
+private fun LockGlyph(open: Boolean) {
+    val lift by animateFloatAsState(if (open) 1f else 0f, tween(300), label = "lock")
+    Canvas(Modifier.size(14.dp, 18.dp)) {
+        val w = size.width; val h = size.height
+        drawRoundRect(Color.White.copy(alpha = .85f), topLeft = Offset(0f, h * .45f), size = androidx.compose.ui.geometry.Size(w, h * .55f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()))
+        translate(0f, -h * .12f * lift) {
+            drawArc(Color.White.copy(alpha = .85f), 180f, 180f, false, topLeft = Offset(w * .18f, h * .08f), size = androidx.compose.ui.geometry.Size(w * .64f, h * .7f), style = Stroke(1.6.dp.toPx()))
+        }
+    }
+}
+
+// ------------------------------------------------------------------ 5: pick your first pal
+@Composable
+private fun PickStage(on: Boolean, pick: IntroPick?, nudge: Int, onPick: (IntroPick) -> Unit) {
     val ins = remember { Animatable(0f) }
     LaunchedEffect(on) { if (on) ins.animateTo(1f, tween(1100, easing = OUT)) else ins.snapTo(0f) }
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Row(Modifier.align(Alignment.TopCenter).padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (s in listOf("60 FPS", "92% BLACK PIXELS")) Text(s, style = T.micro.copy(fontSize = 11.sp, fontWeight = FontWeight.ExtraBold), color = MINT,
-                modifier = Modifier.graphicsLayer { alpha = ins.value }.clip(RoundedCornerShape(12.dp)).background(Color(0xFF1A2E2B)).padding(horizontal = 12.dp, vertical = 7.dp))
-        }
-        Column(Modifier.width(330.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            CAST.chunked(4).forEachIndexed { row, four ->
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    four.forEachIndexed { col, (id, name) ->
-                        val k = ((ins.value * 1.8f) - (row * 4 + col) * .1f).coerceIn(0f, 1f)
-                        val sel = id == pick
-                        val sc by animateFloatAsState(if (sel) 1.05f else 1f, spring(dampingRatio = .5f), label = "sel")
-                        val pic = asset("thumbs/creature_$id.jpg", 200)
-                        Box(Modifier.weight(1f).aspectRatio(.82f).graphicsLayer { alpha = k; translationY = (1 - k) * 60f; val s = (.9f + .1f * k) * sc; scaleX = s; scaleY = s }
-                            .clip(RoundedCornerShape(18.dp)).border(if (sel) 2.dp else 0.dp, if (sel) LAV else Color.Transparent, RoundedCornerShape(18.dp))
-                            .pressable(scaleDown = .94f) { onPick(id) }) {
+    // "Pick your first Screen Pal" pressed with nothing picked: the cards give a little hop
+    val hop = remember { Animatable(0f) }
+    LaunchedEffect(nudge) { if (nudge > 0) { hop.snapTo(1f); hop.animateTo(0f, spring(dampingRatio = .35f, stiffness = 300f)) } }
+    BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
+        val cols = 4
+        val gap = 8.dp
+        val cellW = (maxWidth - gap * (cols - 1)) / cols
+        val rows = (CAST.size + cols - 1) / cols
+        val cellH = minOf(cellW / .78f, (maxHeight - gap * (rows - 1)) / rows)
+        Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+            CAST.chunked(cols).forEachIndexed { row, group ->
+                Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    group.forEachIndexed { col, cp ->
+                        val k = ((ins.value * 1.8f) - (row * cols + col) * .07f).coerceIn(0f, 1f)
+                        val sel = cp === pick
+                        val sc by animateFloatAsState(if (sel) 1.06f else 1f, spring(dampingRatio = .5f), label = "sel")
+                        val pic = asset(cp.pic, 220)
+                        Box(Modifier.width(cellW).height(cellH).graphicsLayer {
+                            alpha = k; translationY = (1 - k) * 60f - hop.value * 18f * sin((row * cols + col) * .9f + 1f).let { abs(it) } * density
+                            val s = (.9f + .1f * k) * sc; scaleX = s; scaleY = s
+                        }
+                            .clip(RoundedCornerShape(16.dp)).border(if (sel) 2.dp else 1.dp, if (sel) LAV else Color.White.copy(alpha = .08f), RoundedCornerShape(16.dp))
+                            .pressable(scaleDown = .94f) { onPick(cp) }) {
                             if (pic != null) Image(pic, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(.55f to Color.Transparent, 1f to Color.Black.copy(alpha = .85f))))
-                            Text(name, style = T.micro.copy(fontSize = 11.sp, fontWeight = FontWeight.ExtraBold), color = Color.White, modifier = Modifier.align(Alignment.BottomStart).padding(6.dp))
+                            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(.5f to Color.Transparent, 1f to Color.Black.copy(alpha = .88f))))
+                            Text(cp.name, style = T.micro.copy(fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 12.sp), color = Color.White, maxLines = 2,
+                                modifier = Modifier.align(Alignment.BottomStart).padding(6.dp))
+                            if (sel) Box(Modifier.align(Alignment.TopEnd).padding(6.dp).size(16.dp).clip(CircleShape).background(LAV), contentAlignment = Alignment.Center) {
+                                Canvas(Modifier.size(8.dp)) {
+                                    drawPath(androidx.compose.ui.graphics.Path().apply { moveTo(0f, size.height * .55f); lineTo(size.width * .38f, size.height * .9f); lineTo(size.width, size.height * .1f) },
+                                        Color(0xFF0D0A14), style = Stroke(1.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                                }
+                            }
                         }
                     }
                 }

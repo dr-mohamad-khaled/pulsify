@@ -20,12 +20,14 @@ import kotlin.random.Random
 /** Mochi's coats. Each one is only a body colour and a rim tint; the shape never changes. */
 data class MochiCoat(val name: String, val base: Int, val rim: Int)
 
+/** Jelly Bean flavours: the gummy's colour and the tint of its glassy rim. */
 val MOCHI_COATS = listOf(
-    MochiCoat("Pearl", 0xFFFBF6EA.toInt(), 0xFFDDB8FF.toInt()),
-    MochiCoat("Strawberry", 0xFFFFE1E6.toInt(), 0xFFFF9EC4.toInt()),
-    MochiCoat("Matcha", 0xFFE6F3D8.toInt(), 0xFFA8F0C0.toInt()),
-    MochiCoat("Taro", 0xFFEAE0FA.toInt(), 0xFFB9A2FF.toInt()),
-    MochiCoat("Honey", 0xFFFFEFCF.toInt(), 0xFFFFC27A.toInt()),
+    MochiCoat("Strawberry", 0xFFFF4F72.toInt(), 0xFFFFC2D2.toInt()),
+    MochiCoat("Lime", 0xFF6EE04A.toInt(), 0xFFD8FFB8.toInt()),
+    MochiCoat("Blueberry", 0xFF4F8BFF.toInt(), 0xFFC4DAFF.toInt()),
+    MochiCoat("Grape", 0xFFA066FF.toInt(), 0xFFE2CCFF.toInt()),
+    MochiCoat("Mango", 0xFFFFA82E.toInt(), 0xFFFFE2B0.toInt()),
+    MochiCoat("Cola", 0xFF8A3B1A.toInt(), 0xFFFFC08A.toInt()),
 )
 
 /**
