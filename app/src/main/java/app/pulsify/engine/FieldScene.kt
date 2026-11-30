@@ -142,7 +142,7 @@ class FieldScene(override val kind: Int) : FullScene {
         if (dw != 0) return true
         if (dProg == 0) {
             dProg = try { Gl.program(VERT, DYE_SIM) } catch (t: Throwable) { app.pulsify.core.CrashLog.note("dye: ${t.message}"); -1 }
-            if (dProg > 0) for (n in listOf("uDye", "uFlow", "uTexel", "uEnc", "uTime", "uQ", "uN", "uAspect", "uM")) dyu[n] = GLES20.glGetUniformLocation(dProg, n)
+            if (dProg > 0) for (n in listOf("uDye", "uFlow", "uTexel", "uEnc", "uTime", "uQ", "uN", "uAspect", "uM", "uMode")) dyu[n] = GLES20.glGetUniformLocation(dProg, n)
         }
         if (dProg <= 0) return false
         dw = sw / 2; dh = sh / 2
@@ -158,16 +158,36 @@ class FieldScene(override val kind: Int) : FullScene {
             GLES20.glFramebufferTexture2D(GLES20.GL_FRAMEBUFFER, GLES20.GL_COLOR_ATTACHMENT0, GLES20.GL_TEXTURE_2D, dTex[i], 0)
             GLES20.glClearColor(0f, 0f, 0f, 0f); GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
         }
+        dyeFor = look
+        val cache = inkCache
+        if (look == 2 && cache != null && inkW == dw && inkH == dh) {
+            // the ink you left is still there after the screen was off or the scene reloaded
+            cache.position(0)
+            for (i in 0..1) { GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, dTex[i]); GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, dw, dh, 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, cache); cache.position(0) }
+        } else if (look == 2 && cache == null) {
+            // the very first time only: two soft washes so the card never opens on an empty pool
+            for (k in 0 until 2) { hue = (hue + 0.41f) % 1f; dyeQueue.addLast(floatArrayOf(0.32f + 0.36f * k, 0.38f + 0.22f * k, 0f, 0f, 0.13f, 1f, hue, 0f)) }
+        }
+        dCur = 0
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, Gl.target)
-        // a first few drops so the card never opens on an empty pool
-        for (k in 0 until 3) { hue = (hue + 0.37f) % 1f; dyeQueue.addLast(floatArrayOf(0.25f + 0.25f * k, 0.35f + 0.15f * (k % 2), 0f, 0f, 0.09f, 1f, hue, 0f)) }
         return true
     }
 
     private fun freeDye() {
-        if (dw != 0) { GLES20.glDeleteFramebuffers(2, dFbo, 0); GLES20.glDeleteTextures(2, dTex, 0) }
-        dw = 0; dh = 0
+        if (dw != 0) {
+            if (dyeFor == 2) try {
+                // keep the watercolour so it carries on where it was, not from the start
+                val b = inkCache?.takeIf { it.capacity() == dw * dh * 4 } ?: ByteBuffer.allocateDirect(dw * dh * 4).order(ByteOrder.nativeOrder())
+                GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, dFbo[dCur])
+                b.position(0); GLES20.glReadPixels(0, 0, dw, dh, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, b); b.position(0)
+                inkCache = b; inkW = dw; inkH = dh
+                GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, Gl.target)
+            } catch (_: Throwable) { }
+            GLES20.glDeleteFramebuffers(2, dFbo, 0); GLES20.glDeleteTextures(2, dTex, 0)
+        }
+        dw = 0; dh = 0; dyeFor = -1
     }
+    private var dyeFor = -1
 
     // ---- input (normalised screen 0..1, y down) ----
 
@@ -177,7 +197,7 @@ class FieldScene(override val kind: Int) : FullScene {
     }
 
     private fun ink(x: Float, y: Float, r: Float, s: Float) {
-        if (kind != LIQUID || look != 2) return
+        if (kind != LIQUID || (look != 2 && look != 4)) return
         dyeQueue.addLast(floatArrayOf(x, 1f - y, 0f, 0f, r, s, hue, 0f))
         while (dyeQueue.size > 32) dyeQueue.removeFirst()
     }
@@ -339,8 +359,10 @@ class FieldScene(override val kind: Int) : FullScene {
             GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, 3)
         }
         // Watercolors: move the ink with the water and drop in new pigment.
-        val dyeOn = kind == LIQUID && look == 2 && nProg != 0 && ensureDye()
-        if (!dyeOn && dw != 0 && look != 2) freeDye()
+        // (Liquid Fire keeps its heat in the same kind of texture: touches melt the crust, it cools back)
+        val wantDye = kind == LIQUID && (look == 2 || look == 4)
+        if (dw != 0 && dyeFor != look) freeDye()
+        val dyeOn = wantDye && nProg != 0 && ensureDye()
         if (dyeOn) {
             GLES20.glViewport(0, 0, dw, dh)
             GLES20.glUseProgram(dProg)
@@ -357,6 +379,7 @@ class FieldScene(override val kind: Int) : FullScene {
             GLES20.glUniform1f(dyu["uTime"]!!, time % 3600f)
             GLES20.glUniform1f(dyu["uAspect"]!!, w.toFloat() / h)
             GLES20.glUniform1f(dyu["uM"]!!, MARGIN)
+            dyu["uMode"]?.let { if (it >= 0) GLES20.glUniform1f(it, if (look == 4) 1f else 0f) }
             GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, 3)
             dCur = 1 - dCur
             GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
@@ -427,6 +450,10 @@ class FieldScene(override val kind: Int) : FullScene {
         const val NEON = 4
         private const val MAXQ = 8
         private const val HALF_FLOAT_OES = 0x8D61
+        /** Watercolors' ink, kept across scene reloads (screen off, page change) for this process. */
+        private var inkCache: ByteBuffer? = null
+        private var inkW = 0
+        private var inkH = 0
         /** The simulated pool reaches this far past each screen edge (fraction of the pool). */
         const val MARGIN = 0.07f
         /** 8-bit fallback: slope per grid texel is stored as slope * SLOPE_K + 0.5. */
@@ -439,7 +466,7 @@ class FieldScene(override val kind: Int) : FullScene {
             Liquid(1.95f, 0.998f, 0.04f, 3, 0.9f, 0.12f, intArrayOf(c(0xFF7FD8FF), c(0xFF2D6BFF), c(0xFFE8F8FF))),  // Deep Water
             Liquid(1.7f, 0.997f, 0.08f, 3, 0.9f, 0.13f, intArrayOf(c(0xFFFF6FB5), c(0xFF5FD4FF), c(0xFFFFE08A))),   // Watercolors
             Liquid(0.85f, 0.992f, 0.34f, 2, 1.3f, 0.26f, intArrayOf(c(0xFFFFB13B), c(0xFFFFE08A), c(0xFF8A3A00))),  // Honey
-            Liquid(1.35f, 0.994f, 0.22f, 3, 1.1f, 0.18f, intArrayOf(c(0xFFFF5A1F), c(0xFFFFC24D), c(0xFF7A0A00))),  // Liquid Fire
+            Liquid(1.0f, 0.99f, 0.32f, 2, 0.6f, 0.22f, intArrayOf(c(0xFFFF5A1F), c(0xFFFFC24D), c(0xFF7A0A00))),    // Liquid Fire (lava: heavy, slow)
         )
 
         // Height and velocity packed as 8.8 fixed point in RG / BA (works on every GPU).
@@ -517,7 +544,7 @@ void main(){
 precision highp float;
 varying vec2 vUv;
 uniform sampler2D uDye; uniform sampler2D uFlow; uniform vec2 uTexel; uniform float uEnc; uniform float uTime;
-uniform vec4 uQ[16]; uniform float uN; uniform float uAspect; uniform float uM;
+uniform vec4 uQ[16]; uniform float uN; uniform float uAspect; uniform float uM; uniform float uMode;
 vec2 sl(vec2 uv){ vec4 t = texture2D(uFlow, uv); if (uEnc < 0.5) return t.xy; vec2 v = (t.xy - 0.5) / ${SLOPE_K}; return sign(v) * max(abs(v) - 0.6 / (255.0 * ${SLOPE_K}), 0.0); }
 float hs(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -539,21 +566,22 @@ void main(){
   float n0 = vn(g + vec2(uTime * 0.05, 0.0)), nx = vn(g + vec2(e + uTime * 0.05, 0.0)), ny = vn(g + vec2(uTime * 0.05, e));
   vec2 curl = vec2(ny - n0, -(nx - n0)) / e;
   vec2 sw = curl * 0.35 + vec2(sin(vUv.y * 9.0 + uTime * 0.21), cos(vUv.x * 7.0 - uTime * 0.17)) * 0.08;
-  vec2 src = vUv - (f * 300.0 + sw) * uTexel;
+  if (uMode > 0.5) sw = curl * 0.22 + vec2(0.0, 0.06);       // lava: slow churn, heat rising
+  vec2 src = vUv - (f * (uMode > 0.5 ? 150.0 : 300.0) + sw) * uTexel;
   vec3 c = texture2D(uDye, src).rgb;
   vec3 b = (texture2D(uDye, src + vec2(uTexel.x, 0.0)).rgb + texture2D(uDye, src - vec2(uTexel.x, 0.0)).rgb
           + texture2D(uDye, src + vec2(0.0, uTexel.y)).rgb + texture2D(uDye, src - vec2(0.0, uTexel.y)).rgb) * 0.25;
-  c = mix(c, b, 0.035) * 0.9986;
+  // watercolour: the wash keeps bleeding outward and lasts about a minute; lava heat spreads and cools in seconds
+  c = uMode > 0.5 ? mix(c, b, 0.07) * 0.9935 : mix(c, b, 0.1) * 0.99955;
   vec2 su = (vUv - uM) / (1.0 - 2.0 * uM);
   for (int i = 0; i < 8; i++) {
     if (float(i) < uN) {
       vec4 a = uQ[i * 2]; vec4 bq = uQ[i * 2 + 1];
       vec2 q = su - a.xy; q.x *= uAspect;
-      // a drop with a ragged, feathered rim
-      float ang = atan(q.y, q.x);
-      float rr = bq.x * (0.72 + 0.45 * vn(vec2(ang * 2.2 + bq.z * 40.0, bq.z * 13.0)) + 0.15 * vn(su * 40.0));
-      float k = smoothstep(1.0, 0.6, length(q) / rr) * bq.y;
-      c = mix(c, pigment(bq.z), clamp(k * 0.85, 0.0, 1.0));
+      // a soft, feathered drop: no hard rim, uneven density like real pigment in water
+      float k = exp(-dot(q, q) / (bq.x * bq.x) * 1.6) * bq.y * (0.7 + 0.6 * vn(su * 28.0 + bq.z * 31.0));
+      if (uMode > 0.5) c = min(c + vec3(k * 0.95), vec3(1.0));
+      else c = mix(c, pigment(bq.z), clamp(k * 0.42, 0.0, 1.0));
     }
   }
   gl_FragColor = vec4(c, 1.0);
@@ -577,12 +605,29 @@ vec3 slope(vec2 uv){
 float hs(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(hs(i), hs(i + vec2(1.0, 0.0)), f.x), mix(hs(i + vec2(0.0, 1.0)), hs(i + vec2(1.0, 1.0)), f.x), f.y); }
+// glowing-metal colours: black, deep red, orange, yellow, near white
 vec3 fireRamp(float x){
   x = clamp(x, 0.0, 1.0);
-  vec3 c = mix(vec3(0.0), vec3(0.45, 0.02, 0.0), smoothstep(0.0, 0.3, x));
-  c = mix(c, vec3(1.0, 0.32, 0.03), smoothstep(0.25, 0.6, x));
-  c = mix(c, vec3(1.0, 0.78, 0.25), smoothstep(0.55, 0.85, x));
-  return mix(c, vec3(1.0, 0.97, 0.85), smoothstep(0.85, 1.0, x));
+  vec3 c = mix(vec3(0.0), vec3(0.28, 0.012, 0.0), smoothstep(0.0, 0.18, x));
+  c = mix(c, vec3(0.78, 0.11, 0.01), smoothstep(0.15, 0.38, x));
+  c = mix(c, vec3(1.0, 0.42, 0.04), smoothstep(0.35, 0.62, x));
+  c = mix(c, vec3(1.0, 0.74, 0.22), smoothstep(0.6, 0.82, x));
+  return mix(c, vec3(1.0, 0.95, 0.78), smoothstep(0.82, 1.0, x));
+}
+vec2 h22(vec2 p){ p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3))); return fract(sin(p) * 43758.5453); }
+// distance to the nearest seam between crust plates (cells that wander slowly)
+float cracks(vec2 x, float t){
+  vec2 n = floor(x), f = fract(x);
+  float F1 = 8.0, F2 = 8.0;
+  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+    vec2 g = vec2(float(i), float(j));
+    vec2 o = h22(n + g);
+    o = 0.5 + 0.38 * sin(t * 0.25 + 6.2831 * o);
+    vec2 r = g + o - f;
+    float d = dot(r, r);
+    if (d < F1) { F2 = F1; F1 = d; } else if (d < F2) { F2 = d; }
+  }
+  return sqrt(F2) - sqrt(F1);
 }
 void main(){
   vec2 uv = uM + vUv * (1.0 - 2.0 * uM);
@@ -626,12 +671,15 @@ void main(){
     col = col * (1.0 - 0.5 * shade) + mix(vec3(0.55, 0.75, 0.95), uA1, 0.3) * sky * 0.22 + uA1 * band1 * 0.045 + uA2 * band2 * 0.04;
   } else if (uLook < 2.5) {
     // Watercolors: pigment blooming in black water, brighter at its edges like real washes
-    vec3 dye = uDyeOn > 0.5 ? texture2D(uDye, uv + n.xy * 0.006).rgb : vec3(0.0);
-    vec3 dx = uDyeOn > 0.5 ? texture2D(uDye, uv + vec2(uTexel.x * 2.0, 0.0)).rgb - texture2D(uDye, uv - vec2(uTexel.x * 2.0, 0.0)).rgb : vec3(0.0);
-    vec3 dy = uDyeOn > 0.5 ? texture2D(uDye, uv + vec2(0.0, uTexel.y * 2.0)).rgb - texture2D(uDye, uv - vec2(0.0, uTexel.y * 2.0)).rgb : vec3(0.0);
-    float edge = clamp(length(dx) + length(dy), 0.0, 1.0);
-    float grain = 0.88 + 0.12 * hash(floor(gl_FragCoord.xy * 0.5));
-    col = dye * (0.42 + 0.2 * grain) + dye * smoothstep(0.02, 0.35, edge) * 1.1;
+    vec2 du = uv + n.xy * 0.006;
+    vec3 dye = uDyeOn > 0.5 ? texture2D(uDye, du).rgb : vec3(0.0);
+    vec3 wide = vec3(0.0);
+    if (uDyeOn > 0.5) wide = (texture2D(uDye, du + vec2(uTexel.x * 5.0, 0.0)).rgb + texture2D(uDye, du - vec2(uTexel.x * 5.0, 0.0)).rgb
+                            + texture2D(uDye, du + vec2(0.0, uTexel.y * 5.0)).rgb + texture2D(uDye, du - vec2(0.0, uTexel.y * 5.0)).rgb) * 0.25;
+    dye = mix(dye, wide, 0.45);                                     // feathered, never a hard edge
+    float tide = smoothstep(0.0, 0.3, max(max(dye.r - wide.r, dye.g - wide.g), dye.b - wide.b));
+    float grain = 0.9 + 0.1 * hash(floor(gl_FragCoord.xy * 0.5));
+    col = dye * (0.68 + 0.12 * grain) + dye * tide * 0.3;
     col += vec3(1.0) * pow(d1, 60.0) * 0.4 + vec3(0.9, 0.95, 1.0) * pow(d3, 110.0) * 0.3 + vec3(0.6, 0.7, 1.0) * (band1 * 0.035 + band2 * 0.025) + vec3(0.8) * sky * 0.18;
   } else if (uLook < 3.5) {
     // Honey: deep amber body lit from inside where the surface leans to the light, warm sharp glints
@@ -640,13 +688,24 @@ void main(){
     col = body * (1.0 - 0.6 * shade) + uA1 * sky * 0.34 + uA2 * pow(d1, 44.0) * 0.6 + vec3(1.0, 0.92, 0.75) * pow(d3, 100.0) * 0.4 + uA1 * pow(d2, 30.0) * 0.2;
     col += uA1 * band1 * 0.07 + uA2 * band2 * 0.04;
   } else {
-    // Liquid Fire: a black crust over molten fire; slow faint veins at rest, the rings crack it open
-    vec2 fq = p * 4.0 + sl * 30.0 + vec2(0.0, -t * 0.6);
-    float f1 = vn(fq) * 0.65 + vn(fq * 2.1 + 3.7) * 0.35;
-    float vein = pow(1.0 - abs(f1 * 2.0 - 1.0), 16.0) * (0.6 + 0.4 * sin(t * 2.0 + f1 * 9.0));
-    float heat = vein * 0.32 + act * (0.35 + 0.35 * sky + 0.25 * f1);
-    col = fireRamp(heat) * (0.4 + 0.6 * smoothstep(0.0, 0.3, heat));
-    col += uA2 * pow(d1, 40.0) * 0.3 * act + vec3(1.0, 0.45, 0.15) * (band1 * 0.03 + band2 * 0.02);
+    // Liquid Fire, a lava lake: plates of black crust drift slowly; the seams between them glow and
+    // breathe; a touch melts the crust (white-yellow), the heat spreads and cools back through orange
+    // and red until the crust closes over it again. The waves only bend the plates.
+    // plates about an eighth of the screen high, their outlines warped so no seam is straight
+    vec2 wp = p * 8.5 + sl * 22.0 + vec2(0.0, t * 0.12);
+    vec2 warp = vec2(vn(p * 3.1 + vec2(t * 0.04, 0.0)), vn(p * 3.1 + vec2(5.2, -t * 0.035))) - 0.5;
+    wp += warp * 1.6 + (vec2(vn(p * 9.0), vn(p * 9.0 + 3.3)) - 0.5) * 0.35;
+    float e = cracks(wp, t);
+    float e2 = cracks(wp * 2.3 + 11.0, t * 1.3);                   // finer cracks inside the plates
+    float hot = 0.35 + 0.65 * vn(p * 2.2 + vec2(t * 0.09, -t * 0.07));   // some seams run hot, some nearly closed
+    float seam = exp(-e * (16.0 - 8.0 * hot)) * hot + exp(-e2 * 26.0) * 0.25 * hot;
+    float pulse = 0.6 + 0.4 * vn(wp * 0.4 + vec2(t * 0.3, -t * 0.2));
+    float heat = uDyeOn > 0.5 ? texture2D(uDye, uv + n.xy * 0.01).r : 0.0;
+    float T = seam * (0.2 + 0.16 * pulse) + heat * (0.75 + 0.5 * seam) + heat * heat * 0.45;
+    col = fireRamp(clamp(T, 0.0, 1.0));
+    // the crust itself: dark stone catching a little light where the surface tilts
+    float crust = (1.0 - smoothstep(0.05, 0.5, heat)) * (1.0 - seam);
+    col += vec3(0.06, 0.042, 0.035) * crust * (pow(d1, 8.0) * 0.8 + band1 * 0.35);
   }
   // charging: the liquid's own light rises from the bottom with the battery
   if (uCharge.y > 0.5) {

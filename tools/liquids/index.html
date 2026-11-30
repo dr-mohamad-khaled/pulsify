@@ -47,21 +47,21 @@ function liquidInit(){
 }
 function phys(){return PHYS[Math.min(cur,4)]}
 function addQ(x,y,r,s){L.q.push([x,1-y,x,1-y,r,s,L.hue,0]);if(L.q.length>64)L.q.shift()}
-function ink(x,y,r,s){if(cur!=2)return;L.dq.push([x,1-y,0,0,r,s,L.hue,0]);if(L.dq.length>32)L.dq.shift()}
+function ink(x,y,r,s){if(cur!=2&&cur!=4)return;L.dq.push([x,1-y,0,0,r,s,L.hue,0]);if(L.dq.length>32)L.dq.shift()}
 const Liq={
  down(x,y){const p=phys();L.down=true;L.lx=x;L.ly=y;L.sx=x;L.sy=y;L.dt0=L.time;L.hue=(L.hue+.17+Math.random()*.2)%1;addQ(x,y,.045,.5*p.push);ink(x,y,.06,1)},
  move(x,y){const d=Math.hypot(x-L.lx,y-L.ly);if(d<.004)return;const n=Math.min(4,(d/.02|0)+1);for(let i=1;i<=n;i++){const t=i/n;addQ(L.lx+(x-L.lx)*t,L.ly+(y-L.ly)*t,.03,.13*phys().push)}L.hue=(L.hue+d*.15)%1;ink(x,y,.035,.45);L.lx=x;L.ly=y},
  up(){const p=phys();L.down=false;addQ(L.lx,L.ly,.06,-.55*p.push);if(L.time-L.dt0<.45)L.later.push([L.time+p.rebound,L.lx,L.ly,.025,.32*p.push])},
  update(dt){L.time+=dt;L.later=L.later.filter(e=>{if(L.time>=e[0]){addQ(e[1],e[2],e[3],e[4]);return false}return true});
    if(music){L.music-=dt;if(L.music<=0){L.music=.9+Math.random()*.8;const bx=.2+Math.random()*.6,by=.25+Math.random()*.5;L.hue=(L.hue+.23)%1;addQ(bx,by,.04,.28*phys().push);ink(bx,by,.04,.6)}}
-   if(cur==2&&!L.dyeSeeded){L.dyeSeeded=true;for(let k=0;k<3;k++){L.hue=(L.hue+.37)%1;L.dq.push([.25+.25*k,.35+.15*(k%2),0,0,.09,1,L.hue,0])}}},
+   if(cur==2&&!L.dyeSeeded){L.dyeSeeded=true;for(let k=0;k<2;k++){L.hue=(L.hue+.41)%1;L.dq.push([.32+.36*k,.38+.22*k,0,0,.13,1,L.hue,0])}}},
  fill(p,qq){const a=new Float32Array(MAXQ*8);const n=Math.min(MAXQ,qq.length);for(let i=0;i<n;i++)a.set(qq.shift(),i*8);gl.uniform4fv(p.u.uQ,a);gl.uniform1f(p.u.uN,n)},
  draw(dt){const p=phys();L.acc+=dt*60*p.steps;const steps=Math.max(1,Math.min(8,L.acc|0));L.acc=Math.max(-2,Math.min(2,L.acc-steps));
   gl.disable(gl.BLEND);gl.viewport(0,0,L.sw,L.sh);gl.useProgram(L.sim);
   for(let s=0;s<steps;s++){this.fill(L.sim,L.q);gl.bindFramebuffer(gl.FRAMEBUFFER,L.st[1-L.cur].f);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,L.st[L.cur].t);gl.uniform1i(L.sim.u.uState,0);gl.uniform2f(L.sim.u.uTexel,1/L.sw,1/L.sh);gl.uniform1f(L.sim.u.uAspect,W/H);gl.uniform3f(L.sim.u.uPhys,p.stiff,p.damp,p.visc);gl.uniform1f(L.sim.u.uM,M);quad();L.cur=1-L.cur}
   gl.bindFramebuffer(gl.FRAMEBUFFER,L.n.f);gl.useProgram(L.nrm);gl.bindTexture(gl.TEXTURE_2D,L.st[L.cur].t);gl.uniform1i(L.nrm.u.uState,0);gl.uniform2f(L.nrm.u.uTexel,1/L.sw,1/L.sh);gl.uniform1f(L.nrm.u.uEnc,L.half?0:1);quad();
-  const dye=cur==2;
-  if(dye){gl.viewport(0,0,L.dw,L.dh);gl.useProgram(L.dye);this.fill(L.dye,L.dq);gl.bindFramebuffer(gl.FRAMEBUFFER,L.dye2[1-L.dcur].f);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,L.dye2[L.dcur].t);gl.uniform1i(L.dye.u.uDye,0);gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,L.n.t);gl.uniform1i(L.dye.u.uFlow,1);gl.uniform2f(L.dye.u.uTexel,1/L.dw,1/L.dh);gl.uniform1f(L.dye.u.uEnc,L.half?0:1);gl.uniform1f(L.dye.u.uTime,L.time);gl.uniform1f(L.dye.u.uAspect,W/H);gl.uniform1f(L.dye.u.uM,M);quad();L.dcur=1-L.dcur;gl.activeTexture(gl.TEXTURE0)}
+  const dye=cur==2||cur==4;
+  if(dye){gl.viewport(0,0,L.dw,L.dh);gl.useProgram(L.dye);this.fill(L.dye,L.dq);gl.bindFramebuffer(gl.FRAMEBUFFER,L.dye2[1-L.dcur].f);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,L.dye2[L.dcur].t);gl.uniform1i(L.dye.u.uDye,0);gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,L.n.t);gl.uniform1i(L.dye.u.uFlow,1);gl.uniform2f(L.dye.u.uTexel,1/L.dw,1/L.dh);gl.uniform1f(L.dye.u.uEnc,L.half?0:1);gl.uniform1f(L.dye.u.uTime,L.time);gl.uniform1f(L.dye.u.uAspect,W/H);gl.uniform1f(L.dye.u.uM,M);gl.uniform1f(L.dye.u.uMode,cur==4?1:0);quad();L.dcur=1-L.dcur;gl.activeTexture(gl.TEXTURE0)}
   gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,W,H);const d=L.drw;gl.useProgram(d);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,L.n.t);gl.uniform1i(d.u.uState,0);
   gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,L.dye2[L.dcur].t);gl.uniform1i(d.u.uDye,1);gl.activeTexture(gl.TEXTURE0);gl.uniform1f(d.u.uDyeOn,dye?1:0);
   gl.uniform2f(d.u.uTexel,1/L.sw,1/L.sh);gl.uniform1f(d.u.uEnc,L.half?0:1);gl.uniform1f(d.u.uLook,cur);gl.uniform1f(d.u.uM,M);gl.uniform2f(d.u.uCharge,.62,charging?1:0);gl.uniform2f(d.u.uRes,W,H);gl.uniform1f(d.u.uAspect,W/H);
