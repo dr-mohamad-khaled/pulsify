@@ -6,7 +6,7 @@ pack = re.search(r'private val PACK = """(.*?)"""', src, re.S).group(1)
 out = {}
 for name in ["LIQUID_SIM", "LIQUID_NORMAL", "DYE_SIM", "LIQUID_DRAW"]:
     body = re.search(r'val %s = """(.*?)"""' % name, src, re.S).group(1)
-    body = body.replace("$PACK", pack).replace("${SLOPE_K}", "3.0")
+    body = body.replace("$PACK", pack).replace("${SLOPE_K}", "12.0")
     out[name] = body
 fx = re.search(r'val LIQUIDS_FX = listOf\((.*?)\n        \)', src, re.S).group(1)
 phys = []

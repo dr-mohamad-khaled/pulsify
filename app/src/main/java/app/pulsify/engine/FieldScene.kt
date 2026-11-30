@@ -430,7 +430,7 @@ class FieldScene(override val kind: Int) : FullScene {
         /** The simulated pool reaches this far past each screen edge (fraction of the pool). */
         const val MARGIN = 0.07f
         /** 8-bit fallback: slope per grid texel is stored as slope * SLOPE_K + 0.5. */
-        private const val SLOPE_K = 3.0f
+        private const val SLOPE_K = 12.0f
         private const val VERT = "attribute vec2 aPos;\nvarying vec2 vUv;\nvoid main(){ vUv = aPos * 0.5 + 0.5; gl_Position = vec4(aPos, 0.0, 1.0); }\n"
 
         private fun c(v: Long) = v.toInt()
@@ -518,7 +518,7 @@ precision highp float;
 varying vec2 vUv;
 uniform sampler2D uDye; uniform sampler2D uFlow; uniform vec2 uTexel; uniform float uEnc; uniform float uTime;
 uniform vec4 uQ[16]; uniform float uN; uniform float uAspect; uniform float uM;
-vec2 sl(vec2 uv){ vec4 t = texture2D(uFlow, uv); return uEnc > 0.5 ? (t.xy - 0.5) / ${SLOPE_K} : t.xy; }
+vec2 sl(vec2 uv){ vec4 t = texture2D(uFlow, uv); if (uEnc < 0.5) return t.xy; vec2 v = (t.xy - 0.5) / ${SLOPE_K}; return sign(v) * max(abs(v) - 0.6 / (255.0 * ${SLOPE_K}), 0.0); }
 float hs(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(hs(i), hs(i + vec2(1.0, 0.0)), f.x), mix(hs(i + vec2(0.0, 1.0)), hs(i + vec2(1.0, 1.0)), f.x), f.y); }
@@ -570,7 +570,8 @@ uniform vec3 uA1, uA2, uA3; uniform float uTime, uBass, uTreble, uBright, uLook,
 float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 vec3 slope(vec2 uv){
   vec4 t = texture2D(uState, uv);
-  if (uEnc > 0.5) return vec3((t.xy - 0.5) / ${SLOPE_K}, t.z * 2.0 - 1.0);
+  // 8-bit: a dead zone of one step, so rounding noise never reads as a stirred surface
+  if (uEnc > 0.5) { vec2 v = (t.xy - 0.5) / ${SLOPE_K}; return vec3(sign(v) * max(abs(v) - 0.6 / (255.0 * ${SLOPE_K}), 0.0), t.z * 2.0 - 1.0); }
   return t.xyz;
 }
 float hs(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }

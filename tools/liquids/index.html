@@ -39,7 +39,7 @@ function liquidInit(){
   L.sw=512;L.sh=Math.min(L.sw*3,Math.max(L.sw,Math.round(L.sw*H/W)));
   L.st=[0,1].map(()=>{const r=target(L.sw,L.sh,gl.NEAREST);gl.clearColor(127/255,.5,127/255,.5);gl.clear(gl.COLOR_BUFFER_BIT);return r});
   L.half=false;
-  if(extHF&&extCB){L.n=target(L.sw,L.sh,gl.LINEAR,extHF.HALF_FLOAT_OES);L.half=L.n.ok}
+  if(extHF&&extCB&&q.get('half')!=='0'){L.n=target(L.sw,L.sh,gl.LINEAR,extHF.HALF_FLOAT_OES);L.half=L.n.ok}
   if(!L.half)L.n=target(L.sw,L.sh,gl.LINEAR);
   L.dw=L.sw>>1;L.dh=L.sh>>1;L.dye2=[0,1].map(()=>{const r=target(L.dw,L.dh,gl.LINEAR);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);return r});
   L.cur=0;L.dcur=0;L.q=[];L.dq=[];L.later=[];L.hue=Math.random();L.time=0;L.acc=0;L.music=1;L.down=false;

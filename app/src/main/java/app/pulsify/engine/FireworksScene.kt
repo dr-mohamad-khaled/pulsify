@@ -363,6 +363,7 @@ class FireworksScene : FullScene {
         GLES20.glBlendEquation(GLES20.GL_FUNC_ADD)
         GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE)
         var count = fill(base * 0.5f * 1.6f, dim * 0.8f)
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vbo)   // the sparks' own buffer (the quad stays the quad)
         GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, max(1, count) * 28, data, GLES20.GL_STREAM_DRAW)
         if (count > 0) drawPoints(count)
         // 2. the screen: trails with a soft glow, then the sparks sharp on top
