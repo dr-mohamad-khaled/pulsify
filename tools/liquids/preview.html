@@ -16,7 +16,7 @@ canvas{width:100%;height:100%;display:block;touch-action:none}
 const PHYS=[{"stiff": 1.8, "damp": 0.9965, "visc": 0.1, "steps": 3, "push": 1.0, "rebound": 0.14, "pal": ["CDB4FF", "FFB36B", "9D4EDD"]}, {"stiff": 1.95, "damp": 0.998, "visc": 0.04, "steps": 3, "push": 0.9, "rebound": 0.12, "pal": ["7FD8FF", "2D6BFF", "E8F8FF"]}, {"stiff": 1.7, "damp": 0.997, "visc": 0.08, "steps": 3, "push": 0.9, "rebound": 0.13, "pal": ["FF6FB5", "5FD4FF", "FFE08A"]}, {"stiff": 0.85, "damp": 0.992, "visc": 0.34, "steps": 2, "push": 1.3, "rebound": 0.26, "pal": ["FFB13B", "FFE08A", "8A3A00"]}, {"stiff": 1.0, "damp": 0.99, "visc": 0.32, "steps": 2, "push": 0.6, "rebound": 0.22, "pal": ["FF5A1F", "FFC24D", "7A0A00"]}];
 </script>
 <script>
-const LOOKS=[["Liquid Obsidian",0],["Deep Water",1],["Watercolors",2],["Honey",3],["Liquid Fire",4],["Golden Night",10],["Festival",11],["Silver Rain",12]];
+const LOOKS=[["Liquid Obsidian",0],["Deep Water",1],["Watercolors",2],["Honey",3],["Golden Night",10],["Festival",11],["Silver Rain",12]];
 const q=new URLSearchParams(location.search);
 let cur=+(q.get('look')||0), music=false, charging=false;
 const cv=document.getElementById('c');

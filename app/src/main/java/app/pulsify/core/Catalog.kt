@@ -31,7 +31,7 @@ val SKY_VARIANTS = listOf(
     SkyVariant(5, "Deep Water", "Night-blue water, clear rings that run off the screen", 0xFF5FC8FF.toInt(), 0xFF2D5BFF.toInt()),
     SkyVariant(6, "Watercolors", "Every touch drops ink that blooms and swirls", 0xFFFF6FB5.toInt(), 0xFF5FD4FF.toInt()),
     SkyVariant(7, "Honey", "Slow golden honey that folds around your finger", 0xFFFFB13B.toInt(), 0xFFFFE08A.toInt()),
-    SkyVariant(8, "Liquid Fire", "Molten fire under a black crust. Touch it and it flares", 0xFFFF5A1F.toInt(), 0xFFFFC24D.toInt()),
+    SkyVariant(8, "Liquid Fire", "Lava under a black crust", 0xFFFF5A1F.toInt(), 0xFFFFC24D.toInt(), hidden = true),
     SkyVariant(9, "Golden Night", "Gold fireworks. Calm on its own, draw a show with your finger", 0xFFFFC56B.toInt(), 0xFFFF8A3D.toInt(), group = "Fireworks"),
     SkyVariant(10, "Festival", "Every colour at once. Your finger lights the sky", 0xFFFF4FA8.toInt(), 0xFF4FD8FF.toInt(), group = "Fireworks"),
     SkyVariant(11, "Silver Rain", "White and ice-blue willows that rain down slowly", 0xFFDDE8FF.toInt(), 0xFF8FB8FF.toInt(), group = "Fireworks"),

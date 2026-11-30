@@ -121,7 +121,7 @@ private val CAST = listOf(
     IntroPick(11, 0, 0, "Lost in Space", "thumbs/creature_11_0.jpg"),
     IntroPick(14, 0, 0, "Pharaohs", "thumbs/statue_0.jpg"),
     IntroPick(13, 0, 0, "Phantoms", "thumbs/shadow_0.jpg"),
-    IntroPick(0, 0, 8, "Liquids", "thumbs/sky_8.jpg"),
+    IntroPick(0, 0, 6, "Liquids", "thumbs/sky_6.jpg"),
 )
 
 /** Points the in-app preview at one pal (the draft; the live wallpaper is untouched). */
@@ -299,7 +299,7 @@ private val REEL = listOf(
     ReelPal("thumbs/creature_10.jpg", "Snowy", Color(0xFFFFB45C)),
     ReelPal("thumbs/shadow_0.jpg", "Phantom", Color(0xFFFF2EC4)),
     ReelPal("thumbs/creature_11_0.jpg", "Cosmo", Color(0xFF9DB8FF)),
-    ReelPal("thumbs/sky_8.jpg", "Liquid Fire", Color(0xFFFF7A2F)),
+    ReelPal("thumbs/sky_6.jpg", "Watercolors", Color(0xFFFF6FB5)),
     ReelPal("thumbs/creature_8_1.jpg", "Pixel", AMB),
     ReelPal("thumbs/creature_15_1.jpg", "Honey Droppy", Color(0xFFFFB13B)),
 )

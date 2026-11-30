@@ -78,8 +78,18 @@ fun HomeScreen(state: AppState, onOpenStudio: () -> Unit, onSettings: () -> Unit
     val c = LocalPulse.current
     var loop by remember { mutableStateOf<GlLoop?>(null) }
     fun openCreature(id: Int) { state.applyCharacter(id); onOpenStudio() }
+    // the hero's engine lives as long as Home, not as long as its list item: scrolling past the hero used to
+    // tear the engine down (blocking for up to 300 ms) and build a new one on the way back
+    val ctx0 = LocalContext.current
+    val heroLoop = remember {
+        GlLoop(ctx0, provideInput = { input, dt -> Pulse.fillInput(input, dt, preview = true, parallax = 0f) }).also { it.maxFps = 60; it.fpsCap = 30 }
+    }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { heroLoop.setRunning(false); heroLoop.quit(waitMs = 300) } }
+    val list = androidx.compose.foundation.lazy.rememberLazyListState()
+    val enterUntil = remember { android.os.SystemClock.uptimeMillis() + 1200L }
 
-    LazyColumn(Modifier.fillMaxSize().background(c.bg), contentPadding = PaddingValues(bottom = 48.dp)) {
+    androidx.compose.runtime.CompositionLocalProvider(LocalEnterUntil provides enterUntil) {
+    LazyColumn(Modifier.fillMaxSize().background(c.bg), state = list, contentPadding = PaddingValues(bottom = 48.dp)) {
         item {
             Column(Modifier.windowInsetsPadding(WindowInsets.statusBars).padding(horizontal = 22.dp)) {
                 Gap(10.dp)
@@ -91,7 +101,9 @@ fun HomeScreen(state: AppState, onOpenStudio: () -> Unit, onSettings: () -> Unit
             }
         }
         item {
-            Hero(state, onOpenStudio, onLoop = { loop = it }, loop = loop, modifier = Modifier.padding(horizontal = 14.dp).enter(2))
+            // the live hero pauses while the list moves, so scrolling gets the whole GPU
+            Hero(state, onOpenStudio, onLoop = { loop = it }, loop = loop, modifier = Modifier.padding(horizontal = 14.dp).enter(2),
+                shared = heroLoop, paused = list.isScrollInProgress)
             Gap(36.dp)
         }
         item {
@@ -203,6 +215,7 @@ fun HomeScreen(state: AppState, onOpenStudio: () -> Unit, onSettings: () -> Unit
         }
         item { Box(Modifier.windowInsetsPadding(WindowInsets.navigationBars)) }
     }
+    }
 }
 
 @Composable
@@ -248,7 +261,7 @@ private fun Greeting(modifier: Modifier) {
 }
 
 @Composable
-private fun Hero(state: AppState, onOpenStudio: () -> Unit, onLoop: (GlLoop) -> Unit, loop: GlLoop?, modifier: Modifier) {
+private fun Hero(state: AppState, onOpenStudio: () -> Unit, onLoop: (GlLoop) -> Unit, loop: GlLoop?, modifier: Modifier, shared: GlLoop? = null, paused: Boolean = false) {
     val c = LocalPulse.current
     val ctx = LocalContext.current
     var live by remember { mutableStateOf(AppState.isOurWallpaperActive(ctx)) }
@@ -257,7 +270,7 @@ private fun Hero(state: AppState, onOpenStudio: () -> Unit, onLoop: (GlLoop) -> 
         modifier.fillMaxWidth().height(520.dp).clip(RoundedCornerShape(36.dp))
             .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.04f))), RoundedCornerShape(36.dp)),
     ) {
-        LiveSky(Modifier.fillMaxSize(), renderScale = 0.5f, onLoop = onLoop)
+        LiveSky(Modifier.fillMaxSize(), renderScale = 0.5f, onLoop = onLoop, shared = shared, paused = paused)
         Box(
             Modifier.fillMaxSize().pointerInput(loop) {
                 detectTapGestures(
@@ -314,7 +327,7 @@ private fun Shelf(title: String, line: String, modifier: Modifier, content: andr
 private fun PosterCard(asset: String?, name: String, line: String, tint: Color, live: Boolean, tall: Boolean = false, sky: Int = -1, sky2: Color = tint, onOpen: () -> Unit) {
     val c = LocalPulse.current
     val ctx = LocalContext.current
-    val pic by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, asset) {
+    val pic by produceState(cachedThumb(asset, 300), asset) {
         value = if (asset == null) null else withContext(Dispatchers.IO) { decodeSmall(ctx, asset, 300) }
     }
     Column(Modifier.width(if (tall) 150.dp else 168.dp).pressable(scaleDown = 0.96f, onClick = onOpen)) {

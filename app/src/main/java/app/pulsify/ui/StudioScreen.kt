@@ -614,7 +614,25 @@ private fun Poster(asset: String?, name: String, selected: Boolean, c1: Color, c
     }
 }
 
-fun decodeSmall(ctx: android.content.Context, path: String, targetW: Int): ImageBitmap? = try {
+/** Decoded card pictures, so a shelf scrolled back into view shows them at once (about 48 MB at most). */
+private val THUMBS = object : android.util.LruCache<String, ImageBitmap>(48 * 1024 * 1024) {
+    override fun sizeOf(key: String, value: ImageBitmap): Int = value.width * value.height * 4
+}
+
+/** A card picture already in memory, or null. */
+fun cachedThumb(path: String?, targetW: Int): ImageBitmap? = if (path == null || path.startsWith("file:")) null else THUMBS.get("$path@$targetW")
+
+fun decodeSmall(ctx: android.content.Context, path: String, targetW: Int): ImageBitmap? {
+    cachedThumb(path, targetW)?.let { return it }
+    val img = decodeSmallRaw(ctx, path, targetW) ?: return null
+    if (!path.startsWith("file:")) {
+        try { img.prepareToDraw() } catch (_: Throwable) { }   // upload to the GPU now, not on the first scroll frame
+        THUMBS.put("$path@$targetW", img)
+    }
+    return img
+}
+
+private fun decodeSmallRaw(ctx: android.content.Context, path: String, targetW: Int): ImageBitmap? = try {
     if (path.startsWith("file:")) {
         // the user's own photo ("file:<path>#<version>")
         val f = path.removePrefix("file:").substringBefore('#')

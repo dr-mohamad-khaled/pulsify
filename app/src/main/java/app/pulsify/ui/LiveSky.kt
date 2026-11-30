@@ -35,6 +35,8 @@ fun LiveSky(
     onLoop: (GlLoop) -> Unit = {},
     /** Reuse an engine that outlives this view (the intro moves one engine between its pages). */
     shared: GlLoop? = null,
+    /** Hold the engine on its last frame (Home pauses its hero while the list scrolls). */
+    paused: Boolean = false,
 ) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -48,11 +50,12 @@ fun LiveSky(
     val holder = remember { arrayOfNulls<Surface>(1) }
     // [hasSurface, resumed, warmedUp]. The engine starts a moment after the screen first draws,
     // so the app's own UI always gets the GPU first (keeps first frames instant on slow phones).
-    val visible = remember { booleanArrayOf(false, true, false) }
+    val visible = remember { booleanArrayOf(false, true, false, true) }
 
     fun updateRunning() {
-        loop.setRunning(visible[0] && visible[1] && visible[2])
+        loop.setRunning(visible[0] && visible[1] && visible[2] && visible[3])
     }
+    androidx.compose.runtime.LaunchedEffect(paused) { visible[3] = !paused; updateRunning() }
 
     DisposableEffect(lifecycle) {
         Pulse.audio.acquire()

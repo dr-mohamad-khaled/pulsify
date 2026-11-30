@@ -18,8 +18,15 @@ import androidx.compose.ui.graphics.graphicsLayer
  * coroutine delay), and when the phone has animations switched off the content simply appears,
  * so nothing can ever stay invisible.
  */
+/** Until when (uptime ms) entrances may play; a screen sets it so items scrolled in later just appear. */
+val LocalEnterUntil = androidx.compose.runtime.staticCompositionLocalOf { Long.MAX_VALUE }
+
 fun Modifier.enter(index: Int, step: Long = 55L): Modifier = composed {
     if (!ValueAnimator.areAnimatorsEnabled()) return@composed this
+    // an item that scrolls into view later must not replay its entrance (that reads as stutter)
+    val until = LocalEnterUntil.current
+    val late = remember { android.os.SystemClock.uptimeMillis() > until }
+    if (late) return@composed this
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
     val a by animateFloatAsState(
