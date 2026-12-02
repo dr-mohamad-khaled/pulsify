@@ -33,12 +33,10 @@
 import * as THREE from 'three';
 import { VS, FS } from './shaders.js';
 const MODELS = [
-  { file:'crest', name:'Golden Crest', env:0.55, note:'Every swipe, the camera moves on and the cockatiel runs into the middle on its feet. Touch: it turns its whole body to look at your finger.' },
-  { file:'echo', name:'Emerald Echo', env:0.55, note:'Same walk and look as Golden Crest. The head never bends on its own, so the face never warps.' },
-  { file:'nimbus', name:'Nimbus Bot', env:0.6, note:'Eyes and mouth are code-drawn dots: they blink, follow your finger, smile, and sing with the music. The camera never sees its back.' },
+  { file:'nimbus', name:'Nimbus Bot', env:0.6, note:'Robot moves: scans with its eyes, spins its wrist, checks its hand. Reaches for your finger smoothly, even in the corners. Dances to the beat. Waves only when the screen wakes.' },
 ];
 // the scripted session (BakeSuperTest)
-const EVENTS = [[0,'flies in'],[3.4,'home page'],[4.5,'swipe'],[7,'swipe'],[9.5,'swipe'],[12,'swipe back'],[13.5,'screen wakes (locked)'],[15.3,'unlock'],[16.5,'swipe'],[18,'finger on the screen'],[21.5,'finger lifted'],[22,'music playing']];
+const EVENTS = [[0,'flies in'],[3.4,'home page'],[4.5,'swipe'],[7,'swipe'],[9.5,'swipe'],[12,'swipe back'],[13.5,'screen wakes (locked)'],[15.3,'unlock'],[16.5,'swipe'],[18,'finger on the screen'],[21.5,'finger lifted'],[22,"music playing"],[26,"dancing"]].sort((a,b)=>a[0]-b[0]);
 const W = 1080, H = 2340, D2R = Math.PI / 180;
 const QS = new URLSearchParams(location.search), ZOOM = +(QS.get('zoom') || 1), FX = +(QS.get('fx') || 0), FY = +(QS.get('fy') || 0);
 const canvas = document.getElementById('c');
@@ -106,7 +104,7 @@ function frame() {
   document.getElementById('cap').textContent = ev;
   // the finger (BakeSuperTest: 18 s – 21.5 s)
   const fe = document.getElementById('finger');
-  if (tNow >= 18 && tNow <= 21.5) { const u = (tNow - 18) / 3.5; fe.style.display = 'block'; fe.style.left = (15 + 70 * u) + '%'; fe.style.top = (50 + 25 * Math.sin(u * 2 * Math.PI)) + '%'; } else fe.style.display = 'none';
+  if (tNow >= 18 && tNow <= 21.5) { const u = (tNow - 18) / 3.5; fe.style.display = 'block'; fe.style.left = (3 + 94 * u) + '%'; fe.style.top = (50 + 45 * Math.sin(u * 3 * Math.PI)) + '%'; } else fe.style.display = 'none';
   // the camera, as StatueScene.draw builds it
   const aspect = W / H, hf = 24 * D2R;
   const fovY = Math.min(48, Math.max(30, 2 * Math.atan(Math.tan(hf / 2) / aspect) / D2R));

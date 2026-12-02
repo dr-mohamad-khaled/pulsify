@@ -394,7 +394,7 @@ private fun LookPanel(state: AppState) {
                 // super wallpapers only list their own section (pharaohs, birds or planets)
                 val shown = if (info.id == app.pulsify.engine.STATUE_ID) {
                     val g = app.pulsify.engine.STATUE_LOOKS.getOrNull(state.style)?.group
-                    info.styles.withIndex().filter { app.pulsify.engine.STATUE_LOOKS.getOrNull(it.index)?.group == g }
+                    info.styles.withIndex().filter { app.pulsify.engine.STATUE_LOOKS.getOrNull(it.index)?.let { l -> l.group == g && !l.hidden } == true }
                 } else info.styles.withIndex().toList()
                 items(shown) { (i, name) -> Pill(name, i == state.style) { state.applyStyle(i) } }
             }

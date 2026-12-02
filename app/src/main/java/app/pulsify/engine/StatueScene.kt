@@ -39,13 +39,15 @@ class StatueLook(val name: String, val file: String, val env: Float, val lock: S
                  /** How far the camera pulls back in the middle of a swipe (1 = the statues' drone move). */
                  val swipePull: Float = 1f,
                  /** A scene drawn in code instead of a model file ("asteroids", "nebula": see [SpaceFx]). */
-                 val proc: String = "")
+                 val proc: String = "",
+                 /** Kept for saved picks, but not offered any more. */
+                 val hidden: Boolean = false)
 
 /** A sitting twin for a flying bird: perched-bird shots and the perch animator. */
-private fun perched(name: String, file: String, d: Float, headY: Float, rig: String = "perch") = StatueLook(name, file, 0.55f, Shot(0f, 6f, d, 0.05f),
+private fun perched(name: String, file: String, d: Float, headY: Float, rig: String = "perch", hidden: Boolean = false) = StatueLook(name, file, 0.55f, Shot(0f, 6f, d, 0.05f),
     // pages stay in front of the bird (within ±50 degrees) at a middle distance, so a swipe is a short, quick move
     listOf(Shot(-28f, 10f, d * 0.95f, 0.05f), Shot(22f, -4f, d * 0.88f, headY * 0.25f), Shot(48f, 7f, d * 0.95f, 0.05f), Shot(-50f, 12f, d, 0.05f), Shot(4f, 8f, d * 0.97f, 0.05f)),
-    group = "Birds", headY = headY, rig = rig, swipePull = 0.35f)
+    group = "Birds", headY = headY, rig = rig, swipePull = 0.35f, hidden = hidden)
 
 /** A camera shot around the statue: azimuth / elevation in degrees (0 = its face), distance, look-at height. */
 data class Shot(val az: Float, val el: Float, val d: Float, val y: Float = 0f, val roll: Float = 0f)
@@ -102,8 +104,9 @@ val STATUE_LOOKS = listOf(
         listOf(Shot(-40f, 10f, 4.6f), Shot(25f, -8f, 3.6f), Shot(-110f, 20f, 5.2f), Shot(80f, 28f, 5.6f), Shot(170f, 12f, 4.2f)),
         group = "Space", headY = 0f, proc = "nebula"),
     // walking birds (STA2 --perch crest / echo): every swipe, the camera moves on and the bird runs into the middle
-    perched("Golden Crest", "crest", 4.6f, 0.62f, rig = "walk"),
-    perched("Emerald Echo", "echo", 4.5f, 0.55f, rig = "walk"),
+    // (taken out: Dr. Khaled found the Meshy models too rough)
+    perched("Golden Crest", "crest", 4.6f, 0.62f, rig = "walk", hidden = true),
+    perched("Emerald Echo", "echo", 4.5f, 0.55f, rig = "walk", hidden = true),
     // the robot (STA2 --bot): its face is drawn in code (StatueBot.face). The camera only ever sees its front half.
     StatueLook("Nimbus Bot", "nimbus", 0.6f, Shot(0f, 6f, 6.2f, 0.05f),
         listOf(Shot(-26f, 8f, 5.9f, 0.05f), Shot(14f, -4f, 5.0f, 0.2f), Shot(34f, 10f, 5.8f, 0.05f), Shot(-38f, 14f, 6.1f, 0.05f), Shot(4f, 6f, 5.6f, 0.08f)),

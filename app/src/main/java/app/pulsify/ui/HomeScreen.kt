@@ -178,7 +178,7 @@ fun HomeScreen(state: AppState, onOpenStudio: () -> Unit, onSettings: () -> Unit
         }
         // Super wallpapers: one shelf per group (pharaohs, birds, planets)
         for ((group, pitch) in app.pulsify.engine.STATUE_GROUPS) {
-            val looks = app.pulsify.engine.STATUE_LOOKS.withIndex().filter { it.value.group == group }
+            val looks = app.pulsify.engine.STATUE_LOOKS.withIndex().filter { it.value.group == group && !it.value.hidden }
             if (looks.isEmpty()) continue
             item(key = "statues_$group") {
                 Shelf(group, pitch, Modifier.enter(4)) {

@@ -32,7 +32,7 @@ class BakeSuperTest {
     }
 
     @Test fun bake() {
-        for (name in listOf("Golden Crest", "Emerald Echo", "Nimbus Bot")) run(STATUE_LOOKS.first { it.name == name })
+        for (name in listOf("Nimbus Bot")) run(STATUE_LOOKS.first { it.name == name })
     }
 
     private fun run(look: StatueLook) {
@@ -50,7 +50,7 @@ class BakeSuperTest {
         var t = 0f; var n = 0
         var worstBack = 0.0
         // the script: (start, end, what)
-        val total = 26f
+        val total = 32f
         var page = 0; var swipes = 0
         while (t < total) {
             // ---- events ----
@@ -62,7 +62,7 @@ class BakeSuperTest {
             // a finger: down at 18 s, moves left to right and up and down, lifts at 21.5 s
             if (t in 18f..21.5f) {
                 val u = (t - 18f) / 3.5f
-                val nx = 0.15f + 0.7f * u; val ny = 0.5f + 0.25f * sin(u * 2f * PI.toFloat())
+                val nx = 0.03f + 0.94f * u; val ny = 0.5f + 0.45f * sin(u * 2f * PI.toFloat() * 1.5f)   // into the corners
                 if (at(18f) || t - dt < 18f) s.touchDown(nx, ny) else s.touchMove(nx, ny)
             }
             if (at(21.5f)) s.touchUp()
