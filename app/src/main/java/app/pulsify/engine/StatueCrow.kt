@@ -45,8 +45,11 @@ interface StatueRig {
 class StatueCrow : StatueRig {
     /** Parrots (the budgie) chirp and bob their heads instead of cawing, walk instead of hopping, and keep head turns small. */
     var parrot = false
+    /** Walking birds (Golden Crest, Emerald Echo): the scene picks a new spot on every swipe ([walkTo]) and
+     *  the bird runs there on its feet, quick little steps, then turns to face you. Head turns stay small. */
+    var roam = false
     /** How far the head and neck may turn (1 = the crow); the budgie's smaller head would warp at full size. */
-    private val headAmp get() = if (parrot) 0.45f else 1f
+    private val headAmp get() = if (roam) 0.32f else if (parrot) 0.45f else 1f
     override var bones = 0; private set
     private var parent = IntArray(0)
     private var head = FloatArray(0)
@@ -104,6 +107,7 @@ class StatueCrow : StatueRig {
         mats = FloatArray(bones * 12); rot = FloatArray(bones * 3)
         world = Array(bones) { FloatArray(12) }
         yaw = Float.NaN
+        px = 0f; pz = 0f; goX = 0f; goZ = 0f; leg = Leg.IDLE
     }
 
     override fun clear() { bones = 0 }
@@ -113,12 +117,31 @@ class StatueCrow : StatueRig {
         startle = 1f
         // the head finds the new camera at once; the legs follow
         act = Act.NONE
-        if (parrot) legDelay = 0.12f else hopDelay = 0.28f
+        if (roam) legDelay = min(legDelay, 0.04f) else if (parrot) legDelay = 0.12f else hopDelay = 0.28f
     }
 
     override fun rest(az: Float) = rest(az, walkNear)
 
+    /** Roaming birds: run to ([x], [z]) (model units, on the ground). */
+    fun walkTo(x: Float, z: Float) {
+        if (bones == 0) return
+        goX = x; goZ = z
+        if (yaw.isNaN()) { px = x; pz = z; return }
+        if (abs(goX - px) + abs(goZ - pz) > 0.04f) { leg = Leg.TURN_TO_PATH; legDelay = 0.04f; act = Act.NONE }
+    }
+
+    /** Where the bird stands now (model units). */
+    val posX get() = px
+    val posZ get() = pz
+
     override fun rest(az: Float, dist: Float) {
+        if (roam) {
+            if (yaw.isNaN()) { restAz = az; yaw = az; gY = az; tgY = az; return }
+            if (abs(wrap(az - restAz)) < 1e-3f) return
+            restAz = az; tgY = az; tgP = 0f; tgR = 0f; snap = 26f; holdT = r(1.2f, 2f); glances = 0
+            if (leg == Leg.IDLE) { leg = Leg.TURN_TO_YOU; if (legDelay <= 0f) legDelay = 0.05f }
+            return
+        }
         if (!parrot) {
             // the crow stays on its spot and hops round to face you
             if (abs(wrap(az - restAz)) < 1e-3f) return
@@ -175,24 +198,24 @@ class StatueCrow : StatueRig {
                 Leg.TURN_TO_PATH, Leg.TURN_TO_YOU -> {
                     val want = if (leg == Leg.TURN_TO_PATH) atan2(goX - px, goZ - pz) else restAz
                     val d = wrap(want - yaw)
-                    val stepA = (if (parrot) TURN_RATE_PARROT else TURN_RATE) * dt
+                    val stepA = (if (roam) TURN_RATE_ROAM else if (parrot) TURN_RATE_PARROT else TURN_RATE) * dt
                     if (abs(d) <= stepA) { yaw += d; leg = if (leg == Leg.TURN_TO_PATH) Leg.WALK else Leg.IDLE }
                     else yaw += sign(d) * stepA
                 }
                 Leg.WALK -> {
                     val dx = goX - px; val dz = goZ - pz; val dl = kotlin.math.sqrt(dx * dx + dz * dz)
-                    val v = (if (parrot) WALK_SPEED_PARROT else WALK_SPEED) * min(1f, gaitAmp + 0.2f) * dt
+                    val v = (if (roam) WALK_SPEED_ROAM else if (parrot) WALK_SPEED_PARROT else WALK_SPEED) * min(1f, gaitAmp + 0.2f) * dt
                     if (dl <= v) { px = goX; pz = goZ; leg = Leg.TURN_TO_YOU }
                     else {
                         px += dx / dl * v; pz += dz / dl * v
-                        yaw += wrap(atan2(dx, dz) - yaw) * min(1f, dt * 6f)
+                        yaw += wrap(atan2(dx, dz) - yaw) * min(1f, dt * (if (roam) 10f else 6f))
                     }
                 }
                 Leg.IDLE -> {}
             }
         }
         gaitAmp += ((if (stepping) 1f else 0f) - gaitAmp) * min(1f, dt * (if (parrot) 14f else 7f))
-        if (gaitAmp > 0.01f) gait += dt * 2f * PI.toFloat() * (if (parrot) STEP_HZ_PARROT else STEP_HZ) else gait = 0f
+        if (gaitAmp > 0.01f) gait += dt * 2f * PI.toFloat() * (if (roam) (if (leg == Leg.WALK) STEP_HZ_ROAM else STEP_HZ_PARROT) else if (parrot) STEP_HZ_PARROT else STEP_HZ) else gait = 0f
 
         // gaze: hold, then snap to a new point
         holdT -= dt
@@ -398,6 +421,9 @@ class StatueCrow : StatueRig {
         const val WALK_SPEED_PARROT = 0.75f
         const val TURN_RATE_PARROT = 6f
         const val STEP_HZ_PARROT = 3.6f
+        const val WALK_SPEED_ROAM = 1.55f      // a quick run across the screen
+        const val TURN_RATE_ROAM = 9f
+        const val STEP_HZ_ROAM = 5.8f
         const val WALK_SPEED = 0.36f      // model units per second
         const val TURN_RATE = 2.4f        // radians per second, stepping on the spot
         const val STEP_HZ = 1.7f          // full stride cycles per second (two steps each)

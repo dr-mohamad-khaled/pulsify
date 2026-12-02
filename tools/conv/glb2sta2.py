@@ -18,6 +18,9 @@ usage: glb2sta2.py src.glb name outdir [--tris N] [--fit F] [--bird | --crow]
   --cockatiel keep the skin, merged to the flying-bird skeleton from the Meshy cockatiel rig (tail halves joined)
   --ringneck  keep the skin, merged to the same flying-bird skeleton from a Meshy SmartRig biped bird (StatueBird)
   --crow    keep the skin, merged to the perched-crow skeleton (Meshy SmartRig biped bird, StatueCrow)
+  --perch crest | echo  the standing Golden Crest Cockatiel / Emerald Echo (Meshy SmartRig, Dec 2026): body areas that
+            the thigh and tail bones pulled along are given back to the body, so walking never bends the body
+  --bot     Nimbus Bot (StatueBot): a rigid body (body and head are one piece) and two arms with hands
 """
 import io, json, struct, sys, argparse
 import numpy as np
@@ -27,7 +30,7 @@ import meshoptimizer as mo
 ap = argparse.ArgumentParser()
 ap.add_argument('src'); ap.add_argument('name'); ap.add_argument('outdir')
 ap.add_argument('--tris', type=int, default=0); ap.add_argument('--fit', type=float, default=0)
-ap.add_argument('--bird', action='store_true'); ap.add_argument('--crow', action='store_true'); ap.add_argument('--ringneck', action='store_true'); ap.add_argument('--cockatiel', action='store_true'); ap.add_argument('--perch', default=''); ap.add_argument('--tex', type=int, default=2048); ap.add_argument('--lossless', action='store_true')
+ap.add_argument('--bird', action='store_true'); ap.add_argument('--crow', action='store_true'); ap.add_argument('--ringneck', action='store_true'); ap.add_argument('--cockatiel', action='store_true'); ap.add_argument('--perch', default=''); ap.add_argument('--tex', type=int, default=2048); ap.add_argument('--lossless', action='store_true'); ap.add_argument('--bot', action='store_true')
 A = ap.parse_args()
 
 b = open(A.src, 'rb').read()
@@ -48,8 +51,24 @@ prim = J['meshes'][0]['primitives'][0]; at = prim['attributes']
 P = acc(at['POSITION']).astype(np.float32); N = acc(at['NORMAL']).astype(np.float32); UV = acc(at['TEXCOORD_0']).astype(np.float32)
 I = acc(prim['indices']).reshape(-1).astype(np.uint32)
 JI = WT = None
-if A.bird or A.crow or A.ringneck or A.cockatiel or A.perch:
+if A.bird or A.crow or A.ringneck or A.cockatiel or A.perch or A.bot:
     JI = acc(at['JOINTS_0']).astype(np.int32); WT = acc(at['WEIGHTS_0']).astype(np.float32)
+    if WT.max() > 1.5: WT = WT / 255.0
+    # Cuts: a bone keeps only the part of the mesh where it belongs; the rest goes to another bone.
+    # (bone, axis, keep '<' or '>' threshold, given to) in the model's own coordinates
+    CUTS = {
+        'crest': [('Bone_005', 1, '<', 0.2, 'Bone_001'), ('Bone_009', 1, '<', 0.2, 'Bone_001'), ('Bone_017', 2, '<', -0.24, 'Bone_001')],
+        'echo': [('Bone_006', 1, '<', 0.22, 'Bone_001'), ('Bone_011', 1, '<', 0.22, 'Bone_001'), ('Bone_020', 2, '<', -0.28, 'Bone_001')],
+    }.get(A.perch, [])
+    if CUTS:
+        jn = [J['nodes'][j]['name'] for j in J['skins'][0]['joints']]
+        for bone, ax, op, thr, to in CUTS:
+            bi, ti = jn.index(bone), jn.index(to)
+            out = (P[:, ax] >= thr) if op == '<' else (P[:, ax] <= thr)
+            for k in range(4):
+                m = (JI[:, k] == bi) & out
+                JI[m, k] = ti
+            print('cut', bone, int(out.sum()), 'verts handed to', to)
 
 # ---- optional simplification ----
 if A.tris and len(I) // 3 > A.tris:
@@ -93,7 +112,7 @@ q8 = lambda v: np.round(np.clip(v, -1, 1) * 127).astype(np.int8)
 nv = len(P)
 fields = [('p', '<i2', 3), ('pad', '<u2'), ('n', 'i1', 4), ('t', 'i1', 4), ('uv', '<u2', 2)]
 bones = None
-if A.bird or A.crow or A.ringneck or A.cockatiel or A.perch:
+if A.bird or A.crow or A.ringneck or A.cockatiel or A.perch or A.bot:
     # ---- reduced bird skeleton: each original joint folds into one of these ----
     skin = J['skins'][0]; joints = skin['joints']
     names = [J['nodes'][j]['name'] for j in joints]
@@ -160,6 +179,28 @@ if A.bird or A.crow or A.ringneck or A.cockatiel or A.perch:
             ('tail1', 0, nums(13)), ('tail2', 8, nums(12)), ('tail3', 9, nums(11)),
             ('thighL', 0, nums(7)), ('shinL', 11, nums(6)), ('footL', 12, nums(5)),
             ('thighR', 0, nums(4)), ('shinR', 14, nums(3)), ('footR', 15, nums(2)),
+        ]
+    elif A.perch == 'crest':   # Golden Crest Cockatiel, standing (49 bones; no wing bones; beak kept still in the head)
+        R = [
+            ('body', -1, nums(1, 0)), ('spine', 0, nums(14)), ('chest', 1, nums(13)), ('breast', 2, ['@Bone_013']),
+            ('neck1', 2, nums(12)), ('neck2', 4, nums(11)), ('head', 5, nums(10, 37, 36, 39, 38, 42, 41, 40, 45, 44, 43, 48, 47, 46)), ('jaw', 6, ['@Bone_037']),
+            ('tail1', 0, nums(17)), ('tail2', 8, nums(16)), ('tail3', 9, nums(15)),
+            ('thighL', 0, nums(5)), ('shinL', 11, nums(4)), ('footL', 12, nums(3, 2, 20, 19, 18, 23, 22, 21, 26, 25, 24)),
+            ('thighR', 0, nums(9)), ('shinR', 14, nums(8)), ('footR', 15, nums(7, 6, 29, 28, 27, 32, 31, 30, 35, 34, 33)),
+        ]
+    elif A.perch == 'echo':    # Emerald Echo (ringneck), standing (63 bones; wings folded into the chest)
+        R = [
+            ('body', -1, nums(1, 0, 20)), ('spine', 0, nums(15)), ('chest', 1, nums(14, 59, 58, 57, 62, 61, 60)), ('breast', 2, ['@Bone_014']),
+            ('neck1', 2, nums(13)), ('neck2', 4, nums(12, 56)), ('head', 5, nums(55, 54, 53, 52, 51)), ('jaw', 6, ['@Bone_052']),
+            ('tail1', 0, nums(19)), ('tail2', 8, nums(18)), ('tail3', 9, nums(17, 16)),
+            ('thighL', 0, nums(6)), ('shinL', 11, nums(5)), ('footL', 12, nums(4, 3, 2, *range(21, 36))),
+            ('thighR', 0, nums(11)), ('shinR', 14, nums(10)), ('footR', 15, nums(9, 8, 7, *range(36, 51))),
+        ]
+    if A.bot:  # Nimbus Bot: body and head rigid; two arms (x- side = 1..3, x+ side = 4..6)
+        R = [
+            ('body', -1, nums(0, 1)),
+            ('shL', 0, nums(5)), ('elL', 1, nums(4)), ('handL', 2, nums(3, 2, *range(10, 26))),
+            ('shR', 0, nums(9)), ('elR', 4, nums(8)), ('handR', 5, nums(7, 6, *range(26, 42))),
         ]
     fold = np.full(len(joints), -1, np.int32); pivots = []
     for ri, (nm, par, members) in enumerate(R):

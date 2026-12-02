@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pulsify · new super wallpapers</title>
+<style>
+  :root { --bg:#000; --card:#15121E; --line:rgba(205,180,255,.16); --lav:#CDB4FF; --amber:#FFB36B; --mute:#9E96B0; }
+  * { box-sizing:border-box }
+  body { margin:0; background:var(--bg); color:#fff; font:14px/1.45 Inter, system-ui, sans-serif; display:flex; flex-direction:column; align-items:center; gap:14px; padding:18px 12px 28px }
+  h1 { font-size:20px; margin:0; letter-spacing:-.01em }
+  .sub { color:var(--mute); font-size:13px; margin:-8px 0 0; text-align:center; max-width:420px }
+  .tabs { display:flex; gap:8px; flex-wrap:wrap; justify-content:center }
+  .tabs button { background:var(--card); color:#fff; border:1px solid var(--line); border-radius:999px; padding:8px 14px; font:600 13px Inter, system-ui; cursor:pointer }
+  .tabs button.on { background:var(--lav); color:#0D0A14; border-color:var(--lav) }
+  .phone { position:relative; width:min(360px, 92vw); aspect-ratio:1080/2340; border-radius:34px; overflow:hidden; border:1px solid var(--line); background:#000; box-shadow:0 0 0 6px #0b0910, 0 20px 60px rgba(157,78,221,.18) }
+  canvas { width:100%; height:100%; display:block }
+  .cap { position:absolute; left:0; right:0; bottom:22px; text-align:center; pointer-events:none }
+  .cap span { display:inline-block; background:rgba(30,25,43,.72); backdrop-filter:blur(16px); border:1px solid var(--line); border-radius:999px; padding:6px 12px; font:600 11px Inter, system-ui; letter-spacing:.12em; text-transform:uppercase; color:var(--lav) }
+  .finger { position:absolute; width:34px; height:34px; margin:-17px 0 0 -17px; border-radius:50%; background:rgba(255,179,107,.25); border:2px solid var(--amber); pointer-events:none; display:none }
+  .bar { width:min(360px, 92vw); display:flex; align-items:center; gap:10px }
+  .bar button { width:40px; height:40px; border-radius:50%; border:0; background:var(--lav); color:#0D0A14; font-size:15px; cursor:pointer; flex:none }
+  input[type=range] { flex:1; accent-color:var(--lav) }
+  .t { color:var(--mute); font:12px ui-monospace, monospace; width:44px; text-align:right }
+  .note { color:var(--mute); font-size:12px; max-width:380px; text-align:center }
+</style></head>
+<body>
+<h1>New super wallpapers</h1>
+<p class="sub">The app's own shaders and animators, recorded from a scripted session: fly-in, swipes, screen wake, a finger, then music.</p>
+<div class="tabs" id="tabs"></div>
+<div class="phone" id="phone"><canvas id="c"></canvas><div class="finger" id="finger"></div><div class="cap"><span id="cap">loading…</span></div></div>
+<div class="bar"><button id="play">❚❚</button><input id="seek" type="range" min="0" max="1000" value="0"><span class="t" id="time">0.0s</span></div>
+<p class="note" id="note"></p>
+<script type="importmap">{"imports":{"three":"./three.module.min.js"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import { VS, FS } from './shaders.js';
+const MODELS = [
+  { file:'crest', name:'Golden Crest', env:0.55, note:'Every swipe, the camera moves on and the cockatiel runs into the middle on its feet. Touch: it turns its whole body to look at your finger.' },
+  { file:'echo', name:'Emerald Echo', env:0.55, note:'Same walk and look as Golden Crest. The head never bends on its own, so the face never warps.' },
+  { file:'nimbus', name:'Nimbus Bot', env:0.6, note:'Eyes and mouth are code-drawn dots: they blink, follow your finger, smile, and sing with the music. The camera never sees its back.' },
+];
+// the scripted session (BakeSuperTest)
+const EVENTS = [[0,'flies in'],[3.4,'home page'],[4.5,'swipe'],[7,'swipe'],[9.5,'swipe'],[12,'swipe back'],[13.5,'screen wakes (locked)'],[15.3,'unlock'],[16.5,'swipe'],[18,'finger on the screen'],[21.5,'finger lifted'],[22,'music playing']];
+const W = 1080, H = 2340, D2R = Math.PI / 180;
+const canvas = document.getElementById('c');
+const R = new THREE.WebGLRenderer({ canvas, antialias:true });
+R.setPixelRatio(Math.min(2, devicePixelRatio)); R.setClearColor(0x000000, 1);
+const fit = () => { const r = canvas.parentElement.getBoundingClientRect(); R.setSize(r.width, r.height, false); };
+fit(); addEventListener('resize', fit);
+const scene = new THREE.Scene();
+const cam = new THREE.PerspectiveCamera(40, W / H, 0.05, 60);
+const tl = new THREE.TextureLoader();
+const tex = f => new Promise(r => tl.load(f, t => { t.flipY = false; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; r(t); }));
+const cache = {};
+async function load(m) {
+  if (cache[m.file]) return cache[m.file];
+  const [buf, js, c, n, mr] = await Promise.all([fetch(`p_${m.file}.sta`).then(r => r.arrayBuffer()), fetch(`p_${m.file}.json`).then(r => r.json()),
+    tex(`p_${m.file}_c.webp`), tex(`p_${m.file}_n.webp`), tex(`p_${m.file}_mr.webp`)]);
+  const dv = new DataView(buf); const nv = dv.getUint32(4, true), ni = dv.getUint32(8, true);
+  const S = [dv.getFloat32(24, true), dv.getFloat32(28, true), dv.getFloat32(32, true)];
+  const nb = dv.getUint32(36, true); const off = 40 + nb * 16, st = 28;
+  const raw = new Uint8Array(buf, off, nv * st);
+  const pos = new Int16Array(nv * 3), nrm = new Int8Array(nv * 4), tan = new Int8Array(nv * 4), uv = new Uint16Array(nv * 2), j = new Uint8Array(nv * 4), w = new Uint8Array(nv * 4);
+  const v16 = new DataView(buf, off);
+  for (let i = 0; i < nv; i++) { const b = i * st;
+    for (let k = 0; k < 3; k++) pos[i * 3 + k] = v16.getInt16(b + k * 2, true);
+    for (let k = 0; k < 4; k++) { nrm[i * 4 + k] = v16.getInt8(b + 8 + k); tan[i * 4 + k] = v16.getInt8(b + 12 + k); j[i * 4 + k] = raw[b + 20 + k]; w[i * 4 + k] = raw[b + 24 + k]; }
+    uv[i * 2] = v16.getUint16(b + 16, true); uv[i * 2 + 1] = v16.getUint16(b + 18, true); }
+  const idx = new Uint32Array(buf.slice(off + nv * st, off + nv * st + ni * 4));
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('aPos', new THREE.BufferAttribute(pos, 3, true)); g.setAttribute('aNrm', new THREE.BufferAttribute(nrm, 4, true));
+  g.setAttribute('aTan', new THREE.BufferAttribute(tan, 4, true)); g.setAttribute('aUv', new THREE.BufferAttribute(uv, 2, true));
+  g.setAttribute('aJ', new THREE.BufferAttribute(j, 4, false)); g.setAttribute('aW', new THREE.BufferAttribute(w, 4, true));
+  g.setIndex(new THREE.BufferAttribute(idx, 1));
+  const v3 = () => ({ value:new THREE.Vector3() });
+  const mat = new THREE.RawShaderMaterial({ vertexShader:VS, fragmentShader:FS, side:THREE.DoubleSide, uniforms:{
+    uMVP:{ value:new THREE.Matrix4() }, uScale:{ value:new THREE.Vector3(...S) }, uSpin:{ value:0 }, uSkin:{ value:1 }, uB:{ value:new Float32Array(288) },
+    uC:{ value:c }, uNm:{ value:n }, uMR:{ value:mr }, uCam:v3(), uKeyDir:v3(), uKeyCol:v3(), uRimADir:v3(), uRimACol:v3(), uRimVDir:v3(), uRimVCol:v3(),
+    uGlintDir:v3(), uGlint:{ value:0 }, uEnv:{ value:0 }, uLight:{ value:1 }, uFaceOn:{ value:0 }, uFaceA:{ value:new THREE.Vector4() }, uFaceB:{ value:new THREE.Vector4() } } });
+  const mesh = new THREE.Mesh(g, mat); mesh.frustumCulled = false;
+  // aPos is not "position": give three a dummy so it draws
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3 * nv), 3)); g.setDrawRange(0, ni);
+  return (cache[m.file] = { mesh, frames:js.frames, model:m });
+}
+let cur = null, t0 = performance.now(), playing = true, tNow = 0;
+const tabs = document.getElementById('tabs');
+MODELS.forEach((m, i) => { const b = document.createElement('button'); b.textContent = m.name; b.onclick = () => pick(i); tabs.appendChild(b); });
+async function pick(i) {
+  [...tabs.children].forEach((b, k) => b.classList.toggle('on', k === i));
+  document.getElementById('cap').textContent = 'loading…';
+  const c = await load(MODELS[i]);
+  if (cur) scene.remove(cur.mesh);
+  cur = c; scene.add(c.mesh); document.getElementById('note').textContent = c.model.note;
+  tNow = 0; t0 = performance.now();
+}
+const dir = (u, x, y, z) => { const l = Math.hypot(x, y, z); u.value.set(x / l, y / l, z / l); };
+const sm = x => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
+function frame() {
+  requestAnimationFrame(frame);
+  if (!cur) return;
+  const F = cur.frames, dur = F[F.length - 1].t;
+  if (playing) tNow = ((performance.now() - t0) / 1000) % dur;
+  document.getElementById('seek').value = Math.round(tNow / dur * 1000);
+  document.getElementById('time').textContent = tNow.toFixed(1) + 's';
+  const f = F[Math.min(F.length - 1, Math.round(tNow * 30))];
+  let ev = EVENTS[0][1]; for (const [s, n] of EVENTS) if (tNow >= s) ev = n;
+  document.getElementById('cap').textContent = ev;
+  // the finger (BakeSuperTest: 18 s – 21.5 s)
+  const fe = document.getElementById('finger');
+  if (tNow >= 18 && tNow <= 21.5) { const u = (tNow - 18) / 3.5; fe.style.display = 'block'; fe.style.left = (15 + 70 * u) + '%'; fe.style.top = (50 + 25 * Math.sin(u * 2 * Math.PI)) + '%'; } else fe.style.display = 'none';
+  // the camera, as StatueScene.draw builds it
+  const aspect = W / H, hf = 24 * D2R;
+  const fovY = Math.min(48, Math.max(30, 2 * Math.atan(Math.tan(hf / 2) / aspect) / D2R));
+  cam.fov = fovY; cam.aspect = aspect; cam.updateProjectionMatrix();
+  const time = f.t, live = f.d < 10;
+  const hovAz = live ? Math.sin(time * .31) * .9 + Math.sin(time * .13) * .6 : 0, hovEl = live ? Math.sin(time * .23 + 1) * .6 : 0;
+  const a = (f.az + hovAz) * D2R, e = (f.el + hovEl) * D2R, d = f.d * (1 + (live ? Math.sin(time * .19) * .025 : 0));
+  const ox = f.lx, oz = f.lz;
+  const cx = ox + Math.sin(a) * Math.cos(e) * d, cy = f.y + Math.sin(e) * d, cz = oz + Math.cos(a) * Math.cos(e) * d;
+  const r = f.roll * D2R;
+  cam.position.set(cx, cy, cz); cam.up.set(Math.sin(r) * Math.cos(a), Math.cos(r), -Math.sin(r) * Math.sin(a)); cam.lookAt(ox, f.y, oz); cam.updateMatrixWorld();
+  const U = cur.mesh.material.uniforms;
+  U.uMVP.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+  U.uB.value.set(f.m);
+  U.uCam.value.set(cx, cy, cz);
+  const ka = a - 0.55; dir(U.uKeyDir, Math.sin(ka) * .8, .75, Math.cos(ka) * .8);
+  const farK = Math.min(1, Math.max(0, (f.d - 8) / 7)); const L = (1 - farK * .9) * sm(f.fade);
+  U.uKeyCol.value.set(2.6 * L, 2.45 * L, 2.2 * L);
+  dir(U.uRimADir, -3, 1.5, -3); U.uRimACol.value.set(2.4 * (.4 + .6 * L), 1.6 * (.4 + .6 * L), .9 * (.4 + .6 * L));
+  dir(U.uRimVDir, 3, 1.2, -3); U.uRimVCol.value.set(1.2 * L, .6 * L, 2.2 * L);
+  dir(U.uGlintDir, Math.sin(a) * 4, 2.5, Math.cos(a) * 4); U.uGlint.value = 0;
+  U.uEnv.value = cur.model.env * (.12 + .88 * L); U.uLight.value = L;
+  if (f.face) { U.uFaceOn.value = 1; U.uFaceA.value.set(f.face[0], f.face[1], f.face[2], f.face[3]); U.uFaceB.value.set(f.face[4], f.face[5], f.face[6] * (.25 + .75 * f.fade), f.face[7]); } else U.uFaceOn.value = 0;
+  R.render(scene, cam);
+}
+document.getElementById('play').onclick = e => { playing = !playing; e.target.textContent = playing ? '❚❚' : '▶'; if (playing) t0 = performance.now() - tNow * 1000; };
+document.getElementById('seek').oninput = e => { if (!cur) return; const dur = cur.frames[cur.frames.length - 1].t; tNow = e.target.value / 1000 * dur; t0 = performance.now() - tNow * 1000; };
+const q = new URLSearchParams(location.search);
+await pick(+(q.get('m') || 0));
+if (q.get('t')) { tNow = +q.get('t'); playing = false; document.getElementById('play').textContent = '▶'; }
+frame();
+window.ready = true;
+</script></body></html>

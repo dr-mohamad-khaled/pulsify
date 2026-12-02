@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pulsify — Birds super wallpapers: crow and ringneck</title>
+<style>
+:root{--bg:#09070E;--card:#15121E;--lav:#CDB4FF;--amb:#FFB36B;--sub:#9E96B0}
+*{box-sizing:border-box}body{margin:0;background:#000;color:#fff;font:14px/1.5 "Plus Jakarta Sans",Inter,system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;gap:14px;padding:18px}
+h1{font-size:18px;margin:0;font-weight:700}.sub{color:var(--sub);font-size:13px;max-width:440px;text-align:center}
+#phone{position:relative;width:min(360px,92vw);aspect-ratio:9/19.5;border-radius:34px;overflow:hidden;background:#000;box-shadow:0 0 0 1px #2a2338,0 20px 60px #0008;touch-action:none;cursor:grab}
+#phone canvas{width:100%;height:100%;display:block}
+#dots{position:absolute;bottom:18px;left:0;right:0;display:flex;justify-content:center;gap:7px;direction:ltr}
+#dots i{width:6px;height:6px;border-radius:50%;background:#fff3}#dots i.on{background:#fff}
+#hint{position:absolute;top:16px;left:0;right:0;text-align:center;color:#fff8;font-size:12px}
+.row{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;max-width:440px}
+button{background:rgba(30,25,43,.65);color:#fff;border:1px solid #ffffff1f;border-radius:999px;padding:9px 15px;font:inherit;cursor:pointer}
+button.pri{background:var(--lav);color:#0D0A14;font-weight:700;border:0}
+button.on{background:#1A2E2B;color:#4ADE80;border-color:#4ADE8055}
+.badge{background:#1A2E2B;color:#2DD4BF;border-radius:6px;padding:2px 8px;font-size:11px;letter-spacing:.12em;text-transform:uppercase}
+</style></head><body>
+<div class="row"><button class="pri" id="lkcrow">الغراب — Midnight Sentinel</button><button id="lkring">الدرة — Emerald Ringneck</button><button id="lktiel">الكوكتيل — Golden Cockatiel</button><button id="lkbud">اللوف بيرد — Love Bird</button></div><div class="row" id="poses" style="display:none"></div>
+<div class="sub" id="desc">سوبر وولبيبر لكائن حي: بيتنفس، وبيحرّك راسه وبيبص حواليه، وأغلب الوقت عينه عليك. اسحب الشاشة يمين أو شمال (أو دوس على الأسهم): الكاميرا بتروح لزاوية جديدة، والغراب بيلفت راسه الأول، وبعدين بينطّ نطّة أو اتنين لحد ما يقف قصادك. جناحه مقفول على طول.</div>
+<div id="phone"><div id="hint">اسحب يمين أو شمال — أو سيب صباعك على الشاشة</div><div id="dots"></div></div>
+<div class="row">
+ <button id="prev">◀ صفحة قبل</button><button class="pri" id="next">صفحة بعد ▶</button><button id="wake">فتح الشاشة</button>
+</div>
+<div class="row">
+ <button data-a="CAW" id="bcaw">ينعق</button><button data-a="BOB" id="bbob" style="display:none">يهز راسه</button><button data-a="PEER">يبص في الأرض</button><button data-a="TILT">يميل راسه</button><button id="music">مزيكا: مقفولة</button>
+</div>
+<div class="row"><span class="badge" id="fps">60 FPS</span><span class="badge">AMOLED BLACK</span></div>
+<script type="importmap">{"imports":{"three":"./three.module.min.js"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import {StatueCrow, wrap} from './crow.js';
+import {StatueBird} from './bird.js';
+const Q=new URLSearchParams(location.search), LQ=Q.get('look'); const BASE=['ring','tiel','budgie'].includes(LQ)?LQ:'crow';
+const POSE='fly';   // tiel: sit | fly | shuffle
+const SHUF=POSE==='shuffle'?(Q.get('s')==='1'):null;
+const LOOK=BASE==='tiel'?((POSE==='sit'||SHUF)?'tielp':'tiel'):BASE;
+const PERCH=(LOOK==='crow'||LOOK==='tielp'||LOOK==='budgie');
+for(const [id,l] of [['lkcrow','crow'],['lkring','ring'],['lktiel','tiel'],['lkbud','budgie']]){ const b=document.getElementById(id); b.className=l===BASE?'pri':''; b.onclick=()=>{ location.search='?look='+l; }; }
+if(BASE==='tiel'){ document.getElementById('poses').style.display='flex'; for(const [id,p] of [['psit','sit'],['pfly','fly'],['pshuf','shuffle']]){ const b=document.getElementById(id); b.className=p===POSE?'pri':''; b.onclick=()=>{ location.search='?look=tiel&pose='+p; }; } }
+if(!PERCH){ document.getElementById('desc').textContent=(LOOK==='ring'?'الدرة':'الكوكتيل')+' في طيران مستمر في الضلمة. كل سحبة بتودّي الكاميرا لزاوية جديدة، والطائر بياخد دفعة: بيرفرف أسرع وبيميل في اللفة. راسه ثابتة وبتلف بهدوء ناحية الكاميرا، وحط صباعك على الشاشة: بيبص ناحيته شوية.'; document.querySelectorAll('[data-a]').forEach(b=>b.style.display='none'); }
+else if(LOOK!=='crow'){ document.getElementById('desc').textContent=(LOOK==='tielp'?'الكوكتيل':'اللوف بيرد')+' قاعد وعايش: بيبص عليك وحواليه، بيزقزق، بيهز راسه، بيميل راسه، وبينفض ريشه. اسحب الشاشة: بيلف راسه على طول، وبعدين يمشي على رجليه لحد ما يقف قصادك، ولو الكاميرا بعدت بيقرّب منك. حط صباعك على الشاشة وهيبص ناحيته شوية.'; }
+const D2R=Math.PI/180;
+const phone=document.getElementById('phone');
+const R=new THREE.WebGLRenderer({antialias:true}); R.setPixelRatio(Math.min(2,devicePixelRatio)); phone.prepend(R.domElement);
+R.toneMapping=THREE.ACESFilmicToneMapping; R.outputColorSpace=THREE.SRGBColorSpace;
+const scene=new THREE.Scene(); scene.background=new THREE.Color(0);
+const cam=new THREE.PerspectiveCamera(30,9/19.5,0.05,60);
+const key=new THREE.DirectionalLight(0xfff2e0,3.2), rimA=new THREE.DirectionalLight(0xffb36b,2.2), rimV=new THREE.DirectionalLight(0x9d4edd,2.4);
+rimA.position.set(-3,1.5,-3); rimV.position.set(3,1.2,-3); scene.add(key,rimA,rimV,new THREE.AmbientLight(0x2a2338,0.6));
+const pm=new THREE.PMREMGenerator(R); // a dark studio for reflections
+{ const s=new THREE.Scene(); const g=new THREE.SphereGeometry(10,32,16); s.add(new THREE.Mesh(g,new THREE.MeshBasicMaterial({color:0x0b0a10,side:THREE.BackSide})));
+  const top=new THREE.Mesh(new THREE.PlaneGeometry(8,8),new THREE.MeshBasicMaterial({color:0xffffff})); top.position.y=8; top.rotation.x=Math.PI/2; s.add(top);
+  scene.environment=pm.fromScene(s,0.04).texture; scene.environmentIntensity=0.35; }
+
+// ---- the crow, from the app's own file (STA2) ----
+const b64=await (await fetch(LOOK+'.sta.b64.txt')).text(); const buf=Uint8Array.from(atob(b64.trim()),c=>c.charCodeAt(0)).buffer; const dv=new DataView(buf); let o=4;
+const nv=dv.getUint32(o,true), ni=dv.getUint32(o+4,true); o+=8; o+=12; const S=[dv.getFloat32(o,true),dv.getFloat32(o+4,true),dv.getFloat32(o+8,true)]; o+=12;
+const nb=dv.getUint32(o,true); o+=4; const par=[], heads=new Float32Array(nb*3);
+for(let i=0;i<nb;i++){ par.push(dv.getInt32(o,true)); heads[i*3]=dv.getFloat32(o+4,true); heads[i*3+1]=dv.getFloat32(o+8,true); heads[i*3+2]=dv.getFloat32(o+12,true); o+=16; }
+const P0=new Float32Array(nv*3), N0=new Float32Array(nv*3), T0=new Float32Array(nv*4), UV=new Float32Array(nv*2), J=new Uint8Array(nv*4), W=new Float32Array(nv*4);
+for(let i=0;i<nv;i++){ const b=o+i*28;
+  for(let k=0;k<3;k++) P0[i*3+k]=dv.getInt16(b+k*2,true)/32767*S[k];
+  for(let k=0;k<3;k++) N0[i*3+k]=dv.getInt8(b+8+k)/127;
+  for(let k=0;k<4;k++) T0[i*4+k]=dv.getInt8(b+12+k)/127;
+  UV[i*2]=dv.getUint16(b+16,true)/65535; UV[i*2+1]=dv.getUint16(b+18,true)/65535;
+  for(let k=0;k<4;k++){ J[i*4+k]=dv.getUint8(b+20+k); W[i*4+k]=dv.getUint8(b+24+k)/255; } }
+o+=nv*28; const I=new Uint32Array(buf.slice(o,o+ni*4));
+const geo=new THREE.BufferGeometry(); const P=new Float32Array(P0), N=new Float32Array(N0);
+geo.setAttribute('position',new THREE.BufferAttribute(P,3)); geo.setAttribute('normal',new THREE.BufferAttribute(N,3));
+geo.setAttribute('tangent',new THREE.BufferAttribute(T0,4)); geo.setAttribute('uv',new THREE.BufferAttribute(UV,2)); geo.setIndex(new THREE.BufferAttribute(I,1));
+const tl=new THREE.TextureLoader(); const tx=(f,srgb)=>{ const t=tl.load(f); t.flipY=false; if(srgb) t.colorSpace=THREE.SRGBColorSpace; t.anisotropy=8; return t; };
+const mr=tx(LOOK+'_mr.webp');
+const mat=new THREE.MeshStandardMaterial({map:tx(LOOK+'_c.webp',true),normalMap:tx(LOOK+'_n.webp'),roughnessMap:mr,metalnessMap:mr,roughness:1,metalness:1});
+const mesh=new THREE.Mesh(geo,mat); scene.add(mesh); mesh.frustumCulled=false;
+if(PERCH&&LOOK!=='crow'){ document.getElementById('bcaw').textContent='يزقزق'; document.getElementById('bbob').style.display=''; }
+const crow=LOOK==='ring'?Object.assign(new StatueBird(),{wingBias:0.42,flapAmp:1.25}):LOOK==='tiel'?Object.assign(new StatueBird(),{wingBias:0.16,flapAmp:0.95}):Object.assign(new StatueCrow(),{parrot:LOOK!=='crow'}); crow.setRig(par,heads);
+function skin(){ const M=crow.mats; for(let i=0;i<nv;i++){ let px=0,py=0,pz=0,nx=0,ny=0,nz=0; const x=P0[i*3],y=P0[i*3+1],z=P0[i*3+2],a=N0[i*3],b=N0[i*3+1],c=N0[i*3+2];
+  for(let k=0;k<4;k++){ const w=W[i*4+k]; if(w===0) continue; const m=J[i*4+k]*12;
+    px+=w*(M[m]*x+M[m+1]*y+M[m+2]*z+M[m+3]); py+=w*(M[m+4]*x+M[m+5]*y+M[m+6]*z+M[m+7]); pz+=w*(M[m+8]*x+M[m+9]*y+M[m+10]*z+M[m+11]);
+    nx+=w*(M[m]*a+M[m+1]*b+M[m+2]*c); ny+=w*(M[m+4]*a+M[m+5]*b+M[m+6]*c); nz+=w*(M[m+8]*a+M[m+9]*b+M[m+10]*c); }
+  P[i*3]=px;P[i*3+1]=py;P[i*3+2]=pz;N[i*3]=nx;N[i*3+1]=ny;N[i*3+2]=nz; }
+  geo.attributes.position.needsUpdate=true; geo.attributes.normal.needsUpdate=true; }
+
+// ---- the drone camera (StatueScene: page shots, spring, swipe kick, wake close-up) ----
+const perched=(d,hy)=>({lock:{az:0,el:6,d,y:.05},pages:[{az:-38,el:10,d:d*.95,y:.05},{az:24,el:-5,d:d*.85,y:hy*.3},{az:82,el:7,d:d*.93,y:.05},{az:-112,el:14,d,y:.05},{az:158,el:11,d:d*.97,y:.05}]});
+const PS=LOOK==='tielp'?perched(5.3,.75):LOOK==='budgie'?perched(4.4,.6):null;
+const LOCK=PS?PS.lock:LOOK==='tiel'?{az:0,el:10,d:4.4,y:0}:LOOK==='ring'?{az:0,el:10,d:5.6,y:0.02}:{az:0,el:6,d:3.7,y:0.05}, PAGES=PS?PS.pages:LOOK==='tiel'?[{az:-30,el:14,d:4.2,y:0},{az:22,el:-6,d:3.8,y:.03},{az:76,el:8,d:4.0,y:0},{az:-115,el:22,d:4.3,y:0},{az:160,el:16,d:4.4,y:0}]:LOOK==='ring'?[{az:-30,el:14,d:5.3,y:0},{az:22,el:-6,d:4.7,y:.04},{az:76,el:8,d:5.1,y:0},{az:-115,el:22,d:5.5,y:0},{az:160,el:16,d:5.6,y:0}]:[{az:-38,el:10,d:3.4,y:.05},{az:24,el:-5,d:2.7,y:.22},{az:82,el:7,d:3.3,y:.05},{az:-112,el:16,d:3.6,y:.05},{az:158,el:11,d:3.7,y:.05}];
+let az=0,el=LOCK.el,dist=LOCK.d,ty=LOCK.y,roll=0, tAz=PAGES[0].az,tEl=PAGES[0].el,tD=PAGES[0].d,tY=PAGES[0].y, vAz=0,vEl=0,vD=0,vY=0,vR=0, page=0, flight=null, time=0;
+if(PERCH) crow.walkNear=Math.min(...PAGES.map(p=>p.d));
+const dots=document.getElementById('dots'); PAGES.forEach(()=>dots.appendChild(document.createElement('i')));
+function showDots(){ [...dots.children].forEach((d,i)=>d.className=i===page?'on':''); } showDots();
+const near=(f,t)=>{ let a=t; while(a-f>180)a-=360; while(a-f<-180)a+=360; return a; };
+function pageMove(dir){ if(flight){ flight=null; tAz=az;tEl=el;tD=dist;tY=ty; }
+  const P=PAGES[page]; tAz=near(tAz,P.az); tEl=P.el; tD=P.d; tY=P.y;
+  const lift=Math.min(1,Math.abs(tAz-az)/60)*0.6+0.4; const pull=PS?0.35:1; vR+=-dir*110; vEl+=120*lift*(0.5+0.5*pull); vD+=7*lift*pull; crow.kick(dir); showDots(); }
+function swipe(dir){ page=((page+dir)%5+5)%5; pageMove(dir); document.getElementById('hint').style.opacity=0; }
+function stepSpring(dt){ const n=Math.max(1,Math.ceil(dt*240)), h=dt/n, w=6.2, wr=5.2;
+  for(let i=0;i<n;i++){ vAz+=(w*w*(tAz-az)-2*w*vAz)*h; az+=vAz*h; vEl+=(w*w*(tEl-el)-2*w*vEl)*h; el+=vEl*h; vD+=(w*w*(tD-dist)-2*w*vD)*h; dist+=vD*h; vY+=(w*w*(tY-ty)-2*w*vY)*h; ty+=vY*h; vR+=(wr*wr*(0-roll)-2*wr*vR)*h; roll+=vR*h; } }
+const cr=(p0,p1,p2,p3,t)=>{const t2=t*t,t3=t2*t;return .5*((2*p1)+(-p0+p2)*t+(2*p0-5*p1+4*p2-p3)*t2+(-p0+3*p1-3*p2+p3)*t3);};
+function sample(keys,u){ const n=keys.length-1,f=Math.min(u*n,n-1e-4),i=Math.floor(f),t=f-i,k=j=>keys[Math.min(n,Math.max(0,j))];
+  for(const q of ['az','el','d','y','roll']){ const v=cr(k(i-1)[q],k(i)[q],k(i+1)[q],k(i+2)[q],t); if(q==='az')az=v; else if(q==='el')el=v; else if(q==='d')dist=v; else if(q==='y')ty=v; else roll=v; } }
+let wakeN=0, fade=1;
+function wake(){ const side=(wakeN++&1)?-1:1, hy=LOOK==='crow'?0.6:LOOK==='tielp'?0.75:LOOK==='budgie'?0.6:0.06; az=side*62; el=LOCK.el+24; dist=1.05; ty=hy; roll=side*16; page=0; showDots();
+  flight={keys:[{az,el,d:dist,y:ty,roll},{az:side*40,el:LOCK.el+15,d:1.6,y:hy*.85,roll:side*10},{az:side*16,el:LOCK.el+6,d:LOCK.d*.8,y:LOCK.y+hy*.25,roll:side*3},{...LOCK,roll:0}],dur:2.3,t:0,ease:t=>1-Math.pow(1-t,2.6),end:()=>{ flight={keys:[{az,el,d:dist,y:ty,roll},{...PAGES[0],roll:0}],dur:1.5,t:0,ease:t=>t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2}; }};
+  fade=0; }
+document.getElementById('prev').onclick=()=>swipe(-1); document.getElementById('next').onclick=()=>swipe(1); document.getElementById('wake').onclick=()=>{ if(POSE==='shuffle'&&BASE==='tiel'){ location.search='?look=tiel&pose=shuffle&s='+(SHUF?'0':'1')+'&w=1'; return; } wake(); };
+if(Q.get('w')==='1') setTimeout(wake,300);
+document.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>crow.perform(b.dataset.a));
+let music=false; const mb=document.getElementById('music'); mb.onclick=()=>{ music=!music; mb.textContent=music?'مزيكا: شغالة':'مزيكا: مقفولة'; mb.classList.toggle('on',music); };
+let sx=null; const tp=e=>{ const r=phone.getBoundingClientRect(); return [(e.clientX-r.left)/r.width-.5,(e.clientY-r.top)/r.height-.5]; };
+phone.addEventListener('pointerdown',e=>{sx=e.clientX; const [x,y]=tp(e); crow.touch(x,y,true);});
+phone.addEventListener('pointermove',e=>{ if(sx!==null){ const [x,y]=tp(e); crow.touch(x,y,true);} });
+addEventListener('pointerup',e=>{ if(sx!==null){ const d=e.clientX-sx; if(Math.abs(d)>30) swipe(d<0?1:-1); sx=null; crow.touch(0,0,false); } });
+addEventListener('keydown',e=>{ if(e.key==='ArrowRight')swipe(1); if(e.key==='ArrowLeft')swipe(-1); });
+function resize(){ const w=phone.clientWidth,h=phone.clientHeight; R.setSize(w,h,false); cam.aspect=w/h;
+  const hf=24*D2R; cam.fov=Math.min(48,Math.max(30,2*Math.atan(Math.tan(hf/2)/cam.aspect)/D2R)); cam.updateProjectionMatrix(); }
+addEventListener('resize',resize); resize();
+let last=performance.now(), fpsN=0, fpsT=0;
+function frame(now){ const dt=Math.min(0.05,(now-last)/1000); last=now; time+=dt; fade=Math.min(1,fade+dt/0.45);
+  if(flight){ flight.t+=dt; const u=Math.min(1,flight.t/flight.dur); sample(flight.keys,flight.ease(u)); if(u>=1){ const e=flight.end; flight=null; tAz=az;tEl=el;tD=dist;tY=ty;vAz=vEl=vD=vY=vR=0; if(e) e(); } } else stepSpring(dt);
+  const beat=music?Math.max(0,Math.sin(time*Math.PI*2*2.0))**6*0.9:0;
+  crow.update(dt,time,beat);
+  crow.rest((flight?flight.keys[flight.keys.length-1].az:tAz)*D2R, flight?flight.keys[flight.keys.length-1].d:tD);
+  const hovAz=Math.sin(time*.31)*.9+Math.sin(time*.13)*.6, hovEl=Math.sin(time*.23+1)*.6;
+  const a=(az+hovAz)*D2R, e=(el+hovEl)*D2R, d=dist*(1+Math.sin(time*.19)*.025);
+  crow.pose(a); skin();
+  cam.position.set(Math.sin(a)*Math.cos(e)*d, ty+Math.sin(e)*d, Math.cos(a)*Math.cos(e)*d);
+  const r=roll*D2R; cam.up.set(Math.sin(r)*Math.cos(a),Math.cos(r),-Math.sin(r)*Math.sin(a)); cam.lookAt(0,ty,0);
+  const ka=a-0.55, L=fade*fade*(3-2*fade); key.position.set(Math.sin(ka)*0.8,0.75,Math.cos(ka)*0.8); key.intensity=3.2*L; rimA.intensity=2.2*(0.4+0.6*L); rimV.intensity=2.4*L;
+  R.render(scene,cam); fpsN++; fpsT+=dt; if(fpsT>1){ document.getElementById('fps').textContent=Math.round(fpsN/fpsT)+' FPS'; fpsN=0; fpsT=0; }
+  requestAnimationFrame(frame); }
+requestAnimationFrame(frame);
+window.__crow={crow,swipe,wake,get az(){return az}};
+</script></body></html>

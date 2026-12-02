@@ -1,0 +1,28 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{margin:0;background:#000}canvas{display:block}</style></head><body>
+<script type="importmap">{"imports":{"three":"./three.module.min.js"}}</script>
+<script type="module">
+import * as THREE from 'three';
+const Q=new URLSearchParams(location.search), M=Q.get('m'), MODE=Q.get('mode')||'tex';
+const R=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true}); R.setSize(1600,500); document.body.appendChild(R.domElement);
+R.toneMapping=THREE.ACESFilmicToneMapping; R.outputColorSpace=THREE.SRGBColorSpace;
+const buf=await (await fetch(M+'.sta')).arrayBuffer(); const dv=new DataView(buf); let o=4;
+const nv=dv.getUint32(o,true), ni=dv.getUint32(o+4,true); o+=8; o+=12; const S=[dv.getFloat32(o,true),dv.getFloat32(o+4,true),dv.getFloat32(o+8,true)]; o+=12;
+const skinned=String.fromCharCode(...new Uint8Array(buf,0,4))==='STA2'; let nb=0;
+if(skinned){ nb=dv.getUint32(o,true); o+=4; o+=nb*16; }
+const st=skinned?28:20, P=new Float32Array(nv*3), N=new Float32Array(nv*3), UV=new Float32Array(nv*2), C=new Float32Array(nv*3);
+const pal=[...Array(32)].map((_,i)=>new THREE.Color().setHSL((i*0.137)%1,0.8,0.55));
+for(let i=0;i<nv;i++){ const b=o+i*st; for(let k=0;k<3;k++){P[i*3+k]=dv.getInt16(b+k*2,true)/32767*S[k]; N[i*3+k]=dv.getInt8(b+8+k)/127;}
+ UV[i*2]=dv.getUint16(b+16,true)/65535; UV[i*2+1]=dv.getUint16(b+18,true)/65535;
+ if(skinned){ const j=dv.getUint8(b+20); const c=pal[j]; C[i*3]=c.r;C[i*3+1]=c.g;C[i*3+2]=c.b; } }
+o+=nv*st; const I=new Uint32Array(buf.slice(o,o+ni*4));
+const geo=new THREE.BufferGeometry(); geo.setAttribute('position',new THREE.BufferAttribute(P,3)); geo.setAttribute('normal',new THREE.BufferAttribute(N,3)); geo.setAttribute('uv',new THREE.BufferAttribute(UV,2)); geo.setAttribute('color',new THREE.BufferAttribute(C,3)); geo.setIndex(new THREE.BufferAttribute(I,1));
+const tl=new THREE.TextureLoader(); const tx=(f,s)=>new Promise(r=>tl.load(f,t=>{t.flipY=false; if(s)t.colorSpace=THREE.SRGBColorSpace; r(t);}));
+const mat=MODE==='bones'?new THREE.MeshLambertMaterial({vertexColors:true}):new THREE.MeshStandardMaterial({map:await tx(M+'_c.webp',true),roughness:.6,metalness:0});
+const scene=new THREE.Scene(); scene.add(new THREE.Mesh(geo,mat)); scene.add(new THREE.AmbientLight(0xffffff,1.2)); const d=new THREE.DirectionalLight(0xffffff,2.5); d.position.set(1,2,3); scene.add(d);
+const cam=new THREE.PerspectiveCamera(30,1,0.05,50);
+if(Q.get('ortho')){ R.setSize(800,800); const oc=new THREE.OrthographicCamera(-1,1,1,-1,0.01,10); oc.position.set(0,0,Q.get('ortho')=='b'?-5:5); oc.lookAt(0,0,0); R.render(scene,oc); document.title='done'; throw 0; }
+const azs=(Q.get('az')||'0,90,180,270').split(',').map(Number); R.setScissorTest(true);
+azs.forEach((a,i)=>{ const w=1600/azs.length; R.setViewport(i*w,0,w,500); R.setScissor(i*w,0,w,500); cam.aspect=w/500; cam.updateProjectionMatrix();
+ const r=a*Math.PI/180, D=+(Q.get('d')||4.6), el=+(Q.get('el')||8)*Math.PI/180, y=+(Q.get('y')||0); cam.position.set(Math.sin(r)*Math.cos(el)*D,y+Math.sin(el)*D,Math.cos(r)*Math.cos(el)*D); cam.lookAt(0,y,0); R.render(scene,cam); });
+document.title='done';
+</script></body></html>

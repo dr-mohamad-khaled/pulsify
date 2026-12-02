@@ -24,4 +24,4 @@ class StatueFlowTest {
         s.style(); 
     }
 }
-private fun StatueScene.style() { look = STATUE_LOOKS[2] }
+private fun StatueScene.style() { baseLook = STATUE_LOOKS[2] }

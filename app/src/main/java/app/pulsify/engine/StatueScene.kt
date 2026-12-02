@@ -31,7 +31,8 @@ class StatueLook(val name: String, val file: String, val env: Float, val lock: S
                  val headY: Float = Float.NaN,
                  /** Flying rigs: downward shoulder angle and wing-beat size (see [StatueBird]). */
                  val wingBias: Float = 0f, val flapAmp: Float = 1f,
-                 /** Animator: "fly" (StatueBird), "crow" or "perch" (StatueCrow; perch = a parrot). Empty for statues. */
+                 /** Animator: "fly" (StatueBird), "crow" or "perch" (StatueCrow; perch = a parrot), "walk" (a parrot that
+                  *  runs to a new spot on every swipe), "bot" (StatueBot, never shows its back). Empty for statues. */
                  val rig: String = "",
                  /** The same bird sitting (a perched twin): the Studio offers Perched / Flying / Shuffle. */
                  val perch: StatueLook? = null,
@@ -41,10 +42,10 @@ class StatueLook(val name: String, val file: String, val env: Float, val lock: S
                  val proc: String = "")
 
 /** A sitting twin for a flying bird: perched-bird shots and the perch animator. */
-private fun perched(name: String, file: String, d: Float, headY: Float) = StatueLook(name, file, 0.55f, Shot(0f, 6f, d, 0.05f),
+private fun perched(name: String, file: String, d: Float, headY: Float, rig: String = "perch") = StatueLook(name, file, 0.55f, Shot(0f, 6f, d, 0.05f),
     // pages stay in front of the bird (within ±50 degrees) at a middle distance, so a swipe is a short, quick move
     listOf(Shot(-28f, 10f, d * 0.95f, 0.05f), Shot(22f, -4f, d * 0.88f, headY * 0.25f), Shot(48f, 7f, d * 0.95f, 0.05f), Shot(-50f, 12f, d, 0.05f), Shot(4f, 8f, d * 0.97f, 0.05f)),
-    group = "Birds", headY = headY, rig = "perch", swipePull = 0.35f)
+    group = "Birds", headY = headY, rig = rig, swipePull = 0.35f)
 
 /** A camera shot around the statue: azimuth / elevation in degrees (0 = its face), distance, look-at height. */
 data class Shot(val az: Float, val el: Float, val d: Float, val y: Float = 0f, val roll: Float = 0f)
@@ -54,6 +55,7 @@ val STATUE_GROUPS = listOf(
     "Pharaohs" to "Gold, stone and gods in the dark. Unlock it, swipe your pages, play music.",
     "Birds" to "Birds in flight that never land. Swipe and they power up.",
     "Space" to "Moons, nebulae and asteroid storms. The camera flies through them as you swipe.",
+    "Robots" to "A little robot that watches you back. Touch the screen and it looks.",
 )
 
 val STATUE_LOOKS = listOf(
@@ -99,6 +101,13 @@ val STATUE_LOOKS = listOf(
     StatueLook("Nebula", "proc_nebula", 0f, Shot(0f, 6f, 5.4f),
         listOf(Shot(-40f, 10f, 4.6f), Shot(25f, -8f, 3.6f), Shot(-110f, 20f, 5.2f), Shot(80f, 28f, 5.6f), Shot(170f, 12f, 4.2f)),
         group = "Space", headY = 0f, proc = "nebula"),
+    // walking birds (STA2 --perch crest / echo): every swipe, the camera moves on and the bird runs into the middle
+    perched("Golden Crest", "crest", 4.6f, 0.62f, rig = "walk"),
+    perched("Emerald Echo", "echo", 4.5f, 0.55f, rig = "walk"),
+    // the robot (STA2 --bot): its face is drawn in code (StatueBot.face). The camera only ever sees its front half.
+    StatueLook("Nimbus Bot", "nimbus", 0.6f, Shot(0f, 6f, 6.2f, 0.05f),
+        listOf(Shot(-26f, 8f, 5.9f, 0.05f), Shot(14f, -4f, 5.0f, 0.2f), Shot(34f, 10f, 5.8f, 0.05f), Shot(-38f, 14f, 6.1f, 0.05f), Shot(4f, 6f, 5.6f, 0.08f)),
+        group = "Robots", headY = 0.45f, rig = "bot", swipePull = 0.4f),
 )
 
 /**
@@ -128,11 +137,18 @@ class StatueScene(private val context: Context) : Creature {
     /** The code-drawn space looks. */
     private val space = SpaceFx(context)
     private val crow = StatueCrow()
+    private val bot = StatueBot()
     /** The animator for rigged looks: the crow stands and lives, the others fly. */
     private val bird: StatueRig get() = look.let { l ->
         // perched birds stay put at their closest shot and walk up to you when the camera settles further away
-        if (l.rig == "crow" || l.rig == "perch") crow.also { it.parrot = l.rig == "perch"; it.walkNear = l.pages.minOf { s -> s.d } } else flyer.also { it.wingBias = l.wingBias; it.flapAmp = l.flapAmp }
+        if (l.rig == "bot") bot
+        else if (l.rig == "crow" || l.rig == "perch" || l.rig == "walk") crow.also { it.parrot = l.rig != "crow"; it.roam = l.rig == "walk"; it.walkNear = l.pages.minOf { s -> s.d } }
+        else flyer.also { it.wingBias = l.wingBias; it.flapAmp = l.flapAmp }
     }
+
+    // walking birds: the spot the bird runs to on a swipe, and the point the camera looks at (springs to it)
+    private var goalX = 0f; private var goalZ = 0f
+    private var lookX = 0f; private var lookZ = 0f; private var vLookX = 0f; private var vLookZ = 0f
 
     private var w = 1; private var h = 1
     private var time = 0f
@@ -203,6 +219,12 @@ class StatueScene(private val context: Context) : Creature {
     /** The statue enters the view: a spiral fly-in with a close pass by the face, then out to the whole statue. */
     private fun shotEntrance() {
         val T = if (locked) look.lock else pageShot(page); val b = T.az
+        if (look.rig == "bot") {
+            // the robot's back must never show: a swoop in from above and one side, always in front of it
+            fly(listOf(Shot(b - 40f, 42f, 9f, 0.9f, -8f), Shot(b - 30f, 24f, 4.8f, 0.6f, -6f), Shot(b + 18f, T.el + 6f, 2.2f, 0.42f, 4f),
+                Shot(b + 8f, T.el + 3f, T.d * 0.8f, T.y + .05f, 1f), T.copy(az = b)), 3.0f, outCubic, 1.6f)
+            return
+        }
         fly(listOf(Shot(b + 235f, 38f, 10f, 1.1f, 10f), Shot(b + 150f, 22f, 5.2f, 0.8f, 12f),
             Shot(b + 70f, 8f, 2.4f, 0.45f, 6f), Shot(b + 22f, T.el + 4f, T.d * 0.82f, T.y + .05f, 2f), T.copy(az = b)),
             3.0f, outCubic, 1.6f)
@@ -231,6 +253,7 @@ class StatueScene(private val context: Context) : Creature {
         entered = look.file   // the wake shot shows the new pick (no entrance flight)
         this.locked = locked
         if (locked) shotWake()
+        if (look.rig == "bot") bot.wake()
     }
 
     /** Unlocked. */
@@ -245,6 +268,21 @@ class StatueScene(private val context: Context) : Creature {
         if (locked) return
         page = (page + (if (dir > 0f) 1 else -1)).let { ((it % 5) + 5) % 5 }
         pageMove(if (dir > 0f) 1f else -1f)
+        if (look.rig == "walk") newSpot(if (dir > 0f) 1f else -1f)
+    }
+
+    /** Walking birds: the camera moves on to a new spot beside the bird (across the new view), so the bird is
+     *  left at the side of the screen; it runs into the middle. Spots stay within [ROAM] of the start. */
+    private fun newSpot(dir: Float) {
+        val A = pageShot(page).az * D2R
+        val rx = cos(A); val rz = -sin(A)
+        val s = dir * 0.62f
+        var x = goalX + rx * s; var z = goalZ + rz * s
+        if (x * x + z * z > ROAM * ROAM) { x = goalX - rx * s; z = goalZ - rz * s }
+        val l = kotlin.math.sqrt(x * x + z * z)
+        if (l > ROAM) { x *= ROAM / l; z *= ROAM / l }
+        goalX = x; goalZ = z
+        crow.walkTo(x, z)
     }
 
     /** Swipe to [page]: take over any flight with its current motion, retarget the spring, kick it. */
@@ -277,10 +315,10 @@ class StatueScene(private val context: Context) : Creature {
 
     override fun perform(trick: String): Boolean {
         when (trick) {
-            "wake" -> { locked = true; shotWake() }
+            "wake" -> { locked = true; shotWake(); if (look.rig == "bot") bot.wake() }
             "unlock" -> { if (!locked) { locked = true; az = look.lock.az; el = look.lock.el; dist = look.lock.d; ty = 0f }; greet() }
-            "next" -> { if (locked) greet(); page = (page + 1) % 5; pageMove(1f) }
-            "prev" -> { if (locked) greet(); page = (page + 4) % 5; pageMove(-1f) }
+            "next" -> { if (locked) greet(); page = (page + 1) % 5; pageMove(1f); if (look.rig == "walk") newSpot(1f) }
+            "prev" -> { if (locked) greet(); page = (page + 4) % 5; pageMove(-1f); if (look.rig == "walk") newSpot(-1f) }
             "fly" -> shotEntrance()
             "tap" -> { if (look.proc.isEmpty()) return false; space.tap() }
             else -> return false
@@ -317,7 +355,15 @@ class StatueScene(private val context: Context) : Creature {
             }
         } ?: stepSpring(dt)
         val music0 = input.audio.source != AudioFrame.Source.NONE
+        if (look.rig == "bot") bot.music(if (music0) input.audio.mid else 0f)
         bird.update(dt, time, if (music0) input.audio.bass else 0f)
+        // the camera's look-at follows the walking bird's spot (a little slower than the camera itself)
+        run {
+            val tx = if (look.rig == "walk") goalX else 0f; val tz = if (look.rig == "walk") goalZ else 0f
+            val w = 5f
+            vLookX += (w * w * (tx - lookX) - 2f * w * vLookX) * dt; lookX += vLookX * dt
+            vLookZ += (w * w * (tz - lookZ) - 2f * w * vLookZ) * dt; lookZ += vLookZ * dt
+        }
         if (look.proc.isNotEmpty()) space.update(dt, look.proc, if (music0) input.audio.bass else 0f)
         // where the camera will settle: the end of the flight, or the spring's target
         bird.rest((flight?.keys?.last()?.az ?: tAz) * D2R, if (locked) 0f else (flight?.keys?.last()?.d ?: tD))   // on the lock screen it stays in the middle
@@ -357,7 +403,7 @@ class StatueScene(private val context: Context) : Creature {
         aN = GLES20.glGetAttribLocation(prog, "aNrm"); aT = GLES20.glGetAttribLocation(prog, "aTan"); aU = GLES20.glGetAttribLocation(prog, "aUv")
         aJ = GLES20.glGetAttribLocation(prog, "aJ"); aW = GLES20.glGetAttribLocation(prog, "aW")
         for (n in listOf("uMVP", "uScale", "uSpin", "uSkin", "uB", "uCam", "uC", "uNm", "uMR", "uKeyDir", "uKeyCol", "uRimADir", "uRimACol", "uRimVDir", "uRimVCol",
-            "uGlintDir", "uGlint", "uEnv", "uLight")) uni[n] = GLES20.glGetUniformLocation(prog, n)
+            "uGlintDir", "uGlint", "uEnv", "uLight", "uFaceOn", "uFaceA", "uFaceB")) uni[n] = GLES20.glGetUniformLocation(prog, n)
         compProg = Gl.program(CVS, CFS)
         for (n in listOf("uTex", "uMode", "uAlpha")) cuni[n] = GLES20.glGetUniformLocation(compProg, n)
         val ids = IntArray(1); GLES20.glGenBuffers(1, ids, 0); quadVbo = ids[0]
@@ -391,6 +437,7 @@ class StatueScene(private val context: Context) : Creature {
             val par = IntArray(nb); val heads = FloatArray(nb * 3)
             for (i in 0 until nb) { par[i] = bb.int; heads[i * 3] = bb.float; heads[i * 3 + 1] = bb.float; heads[i * 3 + 2] = bb.float }
             bird.setRig(par, heads)
+            goalX = 0f; goalZ = 0f; lookX = 0f; lookZ = 0f; vLookX = 0f; vLookZ = 0f
             // flying birds: the camera circles the body, not the middle of the wingspan, so the bird stays centred
             if (look.rig == "fly") { pivX = heads[0]; pivY = heads[1]; pivZ = heads[2] } else { pivX = 0f; pivY = 0f; pivZ = 0f }
             vOff += 4 + nb * 16
@@ -504,11 +551,12 @@ class StatueScene(private val context: Context) : Creature {
         if (!live && flight == null) az += 0.07f
         val a = (az + hovAz) * D2R; val e = (el + hovEl) * D2R
         val d = dist * (1f + (if (live) sin(time * .19f) * 0.025f else 0f))
-        val cx = pivX + sin(a) * cos(e) * d; val cy = pivY + ty + sin(e) * d; val cz = pivZ + cos(a) * cos(e) * d
+        val ox = pivX + lookX; val oz = pivZ + lookZ
+        val cx = ox + sin(a) * cos(e) * d; val cy = pivY + ty + sin(e) * d; val cz = oz + cos(a) * cos(e) * d
         // roll: tilt the up vector about the view axis
         val r = roll * D2R
         val upx = sin(r) * cos(a); val upy = cos(r); val upz = -sin(r) * sin(a)
-        Matrix.setLookAtM(view, 0, cx, cy, cz, pivX, pivY + ty, pivZ, upx, upy, upz)
+        Matrix.setLookAtM(view, 0, cx, cy, cz, ox, pivY + ty, oz, upx, upy, upz)
         Matrix.multiplyMM(mvp, 0, proj, 0, view, 0)
 
         if (look.proc.isNotEmpty()) {
@@ -549,6 +597,13 @@ class StatueScene(private val context: Context) : Creature {
         GLES20.glUniform1f(u("uGlint"), glintE * 3.2f)
         GLES20.glUniform1f(u("uEnv"), look.env * (0.12f + 0.88f * L))
         GLES20.glUniform1f(u("uLight"), L)
+        // the robot's face: dots drawn on its visor
+        if (look.rig == "bot") {
+            val f = bot.face
+            GLES20.glUniform1f(u("uFaceOn"), 1f)
+            GLES20.glUniform4f(u("uFaceA"), f[0], f[1], f[2], f[3])
+            GLES20.glUniform4f(u("uFaceB"), f[4], f[5], f[6] * (0.25f + 0.75f * fadeIn), f[7])
+        } else GLES20.glUniform1f(u("uFaceOn"), 0f)
         tex(0, texC, "uC"); tex(1, texN, "uNm"); tex(2, texMR, "uMR")
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vbo)
         val st = stride
@@ -675,10 +730,11 @@ class StatueScene(private val context: Context) : Creature {
         private const val VS = """
 attribute vec3 aPos; attribute vec4 aNrm; attribute vec4 aTan; attribute vec2 aUv; attribute vec4 aJ; attribute vec4 aW;
 uniform mat4 uMVP; uniform vec3 uScale; uniform float uSpin; uniform float uSkin; uniform vec4 uB[72];
-varying vec3 vP; varying vec3 vN; varying vec4 vT; varying vec2 vUv;
+varying vec3 vP; varying vec3 vN; varying vec4 vT; varying vec2 vUv; varying vec3 vR;
 vec3 xf(int i, vec4 p) { return vec3(dot(uB[i * 3], p), dot(uB[i * 3 + 1], p), dot(uB[i * 3 + 2], p)); }
 void main() {
   vec3 p = aPos * uScale; vec3 n = aNrm.xyz; vec3 t = aTan.xyz;
+  vR = p;
   if (uSkin > 0.5) {
     vec4 P = vec4(p, 1.0); vec4 N = vec4(n, 0.0); vec4 T = vec4(t, 0.0);
     int j0 = int(aJ.x); int j1 = int(aJ.y); int j2 = int(aJ.z); int j3 = int(aJ.w);
@@ -701,8 +757,44 @@ precision mediump float;
 uniform sampler2D uC; uniform sampler2D uNm; uniform sampler2D uMR;
 uniform vec3 uCam; uniform vec3 uKeyDir; uniform vec3 uKeyCol; uniform vec3 uRimADir; uniform vec3 uRimACol;
 uniform vec3 uRimVDir; uniform vec3 uRimVCol; uniform vec3 uGlintDir; uniform float uGlint; uniform float uEnv; uniform float uLight;
-varying vec3 vP; varying vec3 vN; varying vec4 vT; varying vec2 vUv;
+uniform float uFaceOn; uniform vec4 uFaceA; uniform vec4 uFaceB;
+varying vec3 vP; varying vec3 vN; varying vec4 vT; varying vec2 vUv; varying vec3 vR;
 const float PI = 3.14159265;
+// Nimbus Bot's face, in its rest pose (x right, y up, front at +z), only on the dark glass of the visor.
+// uFaceA: eyes look x/y (-1..1), open (0 shut .. 1), happy (^ ^); uFaceB: mouth open, smile, glow.
+vec3 face(vec3 R, float dark) {
+  vec2 vq = (R.xy - vec2(-0.01, 0.44)) / vec2(0.42, 0.21);
+  float inV = smoothstep(1.0, 0.86, length(vq)) * dark * step(0.25, R.z);
+  if (inV <= 0.0) return vec3(0.0);
+  vec2 q = R.xy;
+  vec2 lk = uFaceA.xy * vec2(0.075, 0.045);
+  float open = max(uFaceA.z, 0.07); float happy = uFaceA.w;
+  float d = 1e3;
+  for (int s = 0; s < 2; s++) {
+    float sx = s == 0 ? -1.0 : 1.0;
+    vec2 e = q - (vec2(0.165 * sx, 0.455) + lk);
+    vec2 r = vec2(0.048, 0.072 * open);
+    float de = (length(e / r) - 1.0) * min(r.x, r.y);
+    vec2 h = e + vec2(0.0, 0.02);
+    float arc = max(abs(length(h) - 0.045) - 0.011, -h.y);
+    d = min(d, mix(de, arc, happy));
+  }
+  // the mouth: a row of dots on a smile; it opens into an O of dots when it talks or sings
+  vec2 mc = vec2(-0.005, 0.338) + lk * 0.5;
+  float mo = uFaceB.x; float sm = uFaceB.y;
+  for (int k = 0; k < 7; k++) {
+    float x = (float(k) / 3.0 - 1.0) * 0.054; float f = 1.0 - (x / 0.062) * (x / 0.062);
+    vec2 p = mc + vec2(x, -sm * 0.016 * f - mo * 0.026 * f);
+    d = min(d, length(q - p) - (0.0085 + 0.003 * mo * f));
+    if (k > 0 && k < 6 && mo > 0.05) {
+      vec2 p2 = mc + vec2(x * 0.85, mo * 0.014 * f);
+      d = min(d, length(q - p2) - 0.0085 * min(1.0, mo * 3.0));
+    }
+  }
+  float core = smoothstep(0.003, -0.002, d);
+  float halo = exp(-max(d, 0.0) * 60.0);
+  return vec3(0.55, 0.36, 1.0) * (core * 1.05 + halo * 0.35) * inV * uFaceB.z;
+}
 // A studio around the statue, only for reflections: a big soft light overhead, two strips at the sides, a dark floor.
 vec3 env(vec3 r, float rough) {
   float up = r.y;
@@ -743,11 +835,17 @@ void main() {
   float NdV = max(dot(N, V), 0.0);
   vec3 Fe = F0 + (max(vec3(1.0 - rough), F0) - F0) * pow(1.0 - NdV, 5.0);
   c += env(reflect(-V, N), rough) * Fe * uEnv + diff * env(N, 1.0) * 0.35 * uEnv;
-  c *= 1.0;
+  if (uFaceOn > 0.5) {
+    vec3 tc = texture2D(uC, vUv).rgb;
+    c += face(vR, smoothstep(0.16, 0.08, dot(tc, vec3(0.333))));
+  }
   // ACES fit, then gamma
   c = clamp((c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14), 0.0, 1.0);
   gl_FragColor = vec4(pow(c, vec3(1.0 / 2.2)), 1.0);
 }"""
+
+        /** How far a walking bird may wander from its start (model units). */
+        private const val ROAM = 0.75f
 
         private const val CVS = "attribute vec2 aPos; varying vec2 vUv; void main(){ vUv = aPos * 0.5 + 0.5; gl_Position = vec4(aPos, 0.0, 1.0); }"
         // uMode 0: the statue texture (FBO, y up); 1: the glyph bitmap (y down). Near-black pixels go to true black.

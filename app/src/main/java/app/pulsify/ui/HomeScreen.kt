@@ -86,11 +86,29 @@ fun HomeScreen(state: AppState, onOpenStudio: () -> Unit, onSettings: () -> Unit
     }
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { heroLoop.setRunning(false); heroLoop.quit(waitMs = 300) } }
     val list = androidx.compose.foundation.lazy.rememberLazyListState()
+    // is our wallpaper the live one? A system call: asked off the main thread, never while the list moves
+    // (it used to run on the main thread every 0.9 s and on every return of the hero, a hitch in the scroll)
+    var live by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            if (!list.isScrollInProgress) live = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { AppState.isOurWallpaperActive(ctx0) }
+            delay(2500)
+        }
+    }
+    // the creature cards: built once for Home, not again each time their shelf scrolls back into view
+    // (that listed every file in the app's thumbs folder on the main thread, mid-scroll)
+    val have = remember { (try { ctx0.assets.list("thumbs") } catch (_: Exception) { null })?.toSet() ?: emptySet() }
+    val cards = remember {
+        app.pulsify.engine.CREATURES.filter { it.id !in OWN_SHELF }.flatMap { cr ->
+            if (cr.styles.size <= 1) listOf(Triple(cr, -1, cr.name))
+            else cr.styles.mapIndexed { i, n -> Triple(cr, i, n) }
+        }
+    }
     val enterUntil = remember { android.os.SystemClock.uptimeMillis() + 1200L }
 
     androidx.compose.runtime.CompositionLocalProvider(LocalEnterUntil provides enterUntil) {
     LazyColumn(Modifier.fillMaxSize().background(c.bg), state = list, contentPadding = PaddingValues(bottom = 48.dp)) {
-        item {
+        item(key = "top") {
             Column(Modifier.windowInsetsPadding(WindowInsets.statusBars).padding(horizontal = 22.dp)) {
                 Gap(10.dp)
                 Header(onSettings, Modifier.enter(0))
@@ -100,22 +118,14 @@ fun HomeScreen(state: AppState, onOpenStudio: () -> Unit, onSettings: () -> Unit
                 CrashCard()
             }
         }
-        item {
+        item(key = "hero") {
             // the live hero pauses while the list moves, so scrolling gets the whole GPU
-            Hero(state, onOpenStudio, onLoop = { loop = it }, loop = loop, modifier = Modifier.padding(horizontal = 14.dp).enter(2),
+            Hero(state, onOpenStudio, onLoop = { loop = it }, loop = loop, live = live, modifier = Modifier.padding(horizontal = 14.dp).enter(2),
                 shared = heroLoop, paused = list.isScrollInProgress)
             Gap(36.dp)
         }
-        item {
+        item(key = "creatures") {
             // one card per look: a creature with several looks gets a card for each, so every one shows
-            val ctx = LocalContext.current
-            val have = remember { (try { ctx.assets.list("thumbs") } catch (_: Exception) { null })?.toSet() ?: emptySet() }
-            val cards = remember {
-                app.pulsify.engine.CREATURES.filter { it.id !in OWN_SHELF }.flatMap { cr ->
-                    if (cr.styles.size <= 1) listOf(Triple(cr, -1, cr.name))
-                    else cr.styles.mapIndexed { i, n -> Triple(cr, i, n) }
-                }
-            }
             Shelf("Creatures", "${cards.size} friends who live on your home screen", Modifier.enter(3)) {
                 items(cards) { (cr, i, n) ->
                     val own = "creature_${cr.id}_$i.jpg"
@@ -142,7 +152,7 @@ fun HomeScreen(state: AppState, onOpenStudio: () -> Unit, onSettings: () -> Unit
                 }
             }
         }
-        item {
+        item(key = "s155") {
             // Droppy: one card per liquid
             val dr = app.pulsify.engine.DROP_INFO
             Shelf("Droppy", "A living drop as big as your battery. Fling it, watch it pull itself together.", Modifier.enter(3)) {
@@ -154,7 +164,7 @@ fun HomeScreen(state: AppState, onOpenStudio: () -> Unit, onSettings: () -> Unit
                 }
             }
         }
-        item {
+        item(key = "s167") {
             // the five LED-face robots get a shelf of their own
             val bolt = app.pulsify.engine.BOLT_INFO
             Shelf("Bots", "Five little robots with LED faces. Tap, poke, pick one up.", Modifier.enter(3)) {
@@ -181,7 +191,7 @@ fun HomeScreen(state: AppState, onOpenStudio: () -> Unit, onSettings: () -> Unit
                 }
             }
         }
-        item {
+        item(key = "s194") {
             Shelf("Phantoms", "Grins in the dark. Only the eyes and teeth light up.", Modifier.enter(4)) {
                 itemsIndexed(app.pulsify.engine.SHADOW_LOOKS) { i, l ->
                     PosterCard(
@@ -191,7 +201,7 @@ fun HomeScreen(state: AppState, onOpenStudio: () -> Unit, onSettings: () -> Unit
                 }
             }
         }
-        item {
+        item(key = "s204") {
             Shelf("Video loops", "Endless cinematic loops, no sound", Modifier.enter(4)) {
                 items(app.pulsify.engine.VIDEO_LOOPS) { v ->
                     PosterCard("thumbs/loop_${v.id}.jpg", v.name, v.line, Color(v.c1), live = state.isActiveVideo(v.id), tall = true) {
@@ -213,7 +223,7 @@ fun HomeScreen(state: AppState, onOpenStudio: () -> Unit, onSettings: () -> Unit
                 }
             }
         }
-        item { Box(Modifier.windowInsetsPadding(WindowInsets.navigationBars)) }
+        item(key = "s226") { Box(Modifier.windowInsetsPadding(WindowInsets.navigationBars)) }
     }
     }
 }
@@ -240,7 +250,7 @@ private fun Greeting(modifier: Modifier) {
     var charging by remember { mutableStateOf(Pulse.device.charging) }
     LaunchedEffect(Unit) {
         while (true) {
-            Pulse.device.poll()
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Pulse.device.poll() }
             battery = Pulse.device.batteryLevel; charging = Pulse.device.charging
             delay(15_000)
         }
@@ -261,11 +271,9 @@ private fun Greeting(modifier: Modifier) {
 }
 
 @Composable
-private fun Hero(state: AppState, onOpenStudio: () -> Unit, onLoop: (GlLoop) -> Unit, loop: GlLoop?, modifier: Modifier, shared: GlLoop? = null, paused: Boolean = false) {
+private fun Hero(state: AppState, onOpenStudio: () -> Unit, onLoop: (GlLoop) -> Unit, loop: GlLoop?, live: Boolean, modifier: Modifier, shared: GlLoop? = null, paused: Boolean = false) {
     val c = LocalPulse.current
     val ctx = LocalContext.current
-    var live by remember { mutableStateOf(AppState.isOurWallpaperActive(ctx)) }
-    LaunchedEffect(loop) { while (true) { live = AppState.isOurWallpaperActive(ctx); delay(900) } }
     Box(
         modifier.fillMaxWidth().height(520.dp).clip(RoundedCornerShape(36.dp))
             .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.04f))), RoundedCornerShape(36.dp)),
