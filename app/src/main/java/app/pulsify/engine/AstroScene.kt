@@ -261,7 +261,7 @@ class AstroScene(private val context: Context) : Creature {
         // stars: one point-sprite draw over a nebula painted once (was a heavy per-pixel shader)
         // Free Fall: only distant stars on black, rising past him as he falls
         stars.plain = faller
-        stars.draw(if (faller) -(fall % 1000f) else fall % 1000f, time % 1000f, shake, pagePos)
+        stars.draw(if (faller) -(fall % 100000f) else fall % 100000f, time % 1000f, shake, pagePos)
         GLES20.glDisableVertexAttribArray(0)
         val m = min(w, h)
         val k = size / pet.height

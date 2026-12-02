@@ -211,7 +211,9 @@ class AudioEngine(private val context: Context, private val prefs: Prefs) {
         var beatNow = false
 
         when {
-            liveFft -> {
+            // the demo beat wins: its own sound playing would otherwise be read back as "music" (or as a gentle
+            // groove at half strength), and the characters never got a beat strong enough to dance
+            liveFft && !demo -> {
                 tb = rawBass; tm = rawMid; tt = rawTreble
                 if (beatCounter != seenBeat) { seenBeat = beatCounter; beatNow = true }
                 out.bpm = bpmEstimate
