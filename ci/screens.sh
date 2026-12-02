@@ -29,15 +29,18 @@ PY
 texts() { dumpui; python3 -c "import re;print(' | '.join(t for t in re.findall(r'text=\"([^\"]+)\"', open('ui.xml',encoding='utf-8').read())[:60]))" >> $OUT/texts.txt; echo >> $OUT/texts.txt; }
 
 adb shell am start -W -n $PKG/app.pulsify.MainActivity > /dev/null
-sleep 12; shot intro-a; texts
-sleep 6; shot intro-b
-tapText "Skip"; sleep 6; shot after-skip; texts
-tapText "Skip for now"; sleep 10; shot home; texts
-sleep 6; shot home-b
-for k in 1 2 3 4 5; do adb shell input swipe 540 1900 540 900 600; sleep 4; shot home-scroll-$k; texts; done
+sleep 12; shot intro-1; texts
+for k in 2 3 4; do tapText "Next"; sleep 7; shot intro-$k; texts; done
+tapText "Skip"; sleep 5
+tapText "Start with Mochi"; sleep 6; shot perms; texts
+tapText "Skip for now"; sleep 12; shot home; texts
+sleep 8; shot home-b
+for k in 1 2 3 4; do adb shell input swipe 540 1900 540 1000 700; sleep 5; shot home-scroll-$k; texts; done
 for k in 1 2 3 4 5; do adb shell input swipe 540 700 540 2000 300; done; sleep 3
+tapText "Settings"; sleep 5; shot settings; texts
+adb shell input keyevent 4; sleep 3
 adb shell am force-stop $PKG; sleep 1
-adb shell am start -W -n $PKG/app.pulsify.MainActivity --es open friends > /dev/null; sleep 10; shot friends; texts
-adb shell input swipe 540 1900 540 900 600; sleep 4; shot friends-scroll
+adb shell am start -W -n $PKG/app.pulsify.MainActivity --es open friends > /dev/null; sleep 12; shot friends; texts
+adb shell input swipe 540 1900 540 1000 700; sleep 5; shot friends-scroll; texts
 adb logcat -d -b crash > $OUT/crash.txt 2>/dev/null || true
 ls -la $OUT
