@@ -96,6 +96,8 @@ class MainActivity : ComponentActivity() {
                 if (i.hasExtra("variant")) p.variant = i.getIntExtra("variant", 0)
             }
             Pulse.forceCalm = !i.hasExtra("charging")
+            // --ez beat true: the built-in demo groove, so music reactions show up in emulator captures
+            if (i.getBooleanExtra("beat", false)) Pulse.audio.demo = true
             Pulse.previewMood = when (i.getStringExtra("mood")) {
                 "night" -> app.pulsify.core.Mood.NIGHT; "evening" -> app.pulsify.core.Mood.EVENING
                 "morning" -> app.pulsify.core.Mood.MORNING; else -> app.pulsify.core.Mood.DAY

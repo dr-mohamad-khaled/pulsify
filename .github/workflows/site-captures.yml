@@ -1,4 +1,4 @@
-name: Site screenshots
+name: Site captures
 
 on:
   push:
@@ -35,6 +35,9 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
+      - name: Install ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+
       - name: Capture on emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -45,20 +48,20 @@ jobs:
           ram-size: 4096M
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: bash ci/screens.sh
+          script: bash ci/capture2.sh
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: site-screens
-          path: shots-out
+          name: site-captures
+          path: cap-out
 
       - name: Push recordings to a branch
         if: always()
         run: |
           git config user.name "ci"; git config user.email "ci@users.noreply.github.com"
-          git checkout --orphan site-screens-out
+          git checkout --orphan site-captures-out
           git rm -rfq --cached . >/dev/null
-          git add -f shots-out
-          git commit -qm "screens ${{ github.run_number }}"
-          git push -f origin site-screens-out
+          git add -f cap-out
+          git commit -qm "recordings ${{ github.run_number }}"
+          git push -f origin site-captures-out
