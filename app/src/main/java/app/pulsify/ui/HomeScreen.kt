@@ -192,6 +192,17 @@ fun HomeScreen(state: AppState, onOpenStudio: () -> Unit, onSettings: () -> Unit
                 }
             }
         }
+        item(key = "night_stage") {
+            // Reaper and Mischief: super wallpapers on a black mirror floor
+            val g = app.pulsify.engine.GROMBLE_INFO
+            Shelf("Night Stage", "Alone on a black mirror. They dance to your music and turn as you swipe.", Modifier.enter(4)) {
+                itemsIndexed(g.styles) { i, n ->
+                    PosterCard("thumbs/creature_6_$i.jpg", n, "", Color(if (i == 0) 0xFF9D4EDD else 0xFFFFB36B), live = state.isActive(6, i)) {
+                        state.applyCharacter(6); state.applyStyle(i); onOpenStudio()
+                    }
+                }
+            }
+        }
         item(key = "s194") {
             Shelf("Phantoms", "Grins in the dark. Only the eyes and teeth light up.", Modifier.enter(4)) {
                 itemsIndexed(app.pulsify.engine.SHADOW_LOOKS) { i, l ->
@@ -495,4 +506,4 @@ private fun CrashCard() {
 private val DROP_CARD_COLORS = longArrayOf(0xFF6EC8FF, 0xFFFFB13B, 0xFFFF5A1F, 0xFF7CF25A, 0xFFD8DEE8, 0xFFB06BFF).map { it.toInt() }
 
 /** Creatures with a shelf of their own (Bots, Droppy, Deep Sea, Lost in Space), left out of "Creatures". */
-private val OWN_SHELF = setOf(8, app.pulsify.engine.DROP_ID, 5, app.pulsify.engine.COSMO_ID)
+private val OWN_SHELF = setOf(8, app.pulsify.engine.DROP_ID, 5, app.pulsify.engine.COSMO_ID, 6)

@@ -16,6 +16,17 @@ void main() {
     if (uMode < 0.5) {
         gl_FragColor = texture2D(uTex, vUv) * uColor.a;
         return;
+    } else if (uMode > 11.5 && uMode < 12.5) {
+        // mirror-floor reflection: flipped, fading away from the feet (uColor.r = feet height in the sprite), a touch darker
+        float top = 1.0 - uColor.r;
+        float fade = smoothstep(top - 0.45, top, vUv.y);
+        gl_FragColor = texture2D(uTex, vec2(vUv.x, 1.0 - vUv.y)) * uColor.a * fade * fade;
+        return;
+    } else if (uMode > 12.5 && uMode < 13.5) {
+        // a soft coloured glow ellipse (light pooled on the floor)
+        float g = exp(-dot(p, p) * 3.0);
+        gl_FragColor = vec4(uColor.rgb * g * uColor.a, 0.0);
+        return;
     } else if (uMode < 1.5) {
         a = exp(-dot(p, p) * 2.6) * 0.55;
         col = vec3(0.0);

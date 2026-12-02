@@ -192,11 +192,12 @@ class FishScene(private val context: Context) : Creature {
         if (mode == Mode.SLEEP) wake()
         facing = if (ux > x) 1f else -1f; play("Flare"); discover("flare")
     }
+    /** A touch in the water: no food any more, it simply swims over to where you touched, then roams free again. */
     private fun feed(ux: Float, uy: Float) {
         if (mode == Mode.SLEEP) wake()
-        for (i in 0 until 3) parts += P(11f, ux + (Random.nextFloat() - 0.5f) * size * 0.3f, max(uy, y - size), 0f, -0.04f - Random.nextFloat() * 0.03f,
-            0f, 30f, 0.014f, 0.62f, 0.36f, 0.18f, Random.nextFloat() * 6f)
-        discover("feed")
+        tx = ux.coerceIn(-innerX, innerX); ty = uy.coerceIn(innerBot, innerTop); maxSpd = 0.45f; pause = 0f; afterArrive = null
+        if (isIdle()) play("Swim")
+        discover("follow")
     }
     private fun goTop() { ty = topY; tx = x; maxSpd = 0.3f; afterArrive = "Nest" }
     private var afterArrive: String? = null

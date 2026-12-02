@@ -69,6 +69,7 @@ class GlLoop(
     val fish = FishScene(context)
     /** Glowy's 'Aquarium' look: a whole tank of 2D fish the user picks. */
     val aquarium = AquariumScene(context)
+    private val stage = StageScene(context)
     /** Gromble's 3D looks (Reaper, Mischief): a home-screen orbit creature in a world drawn in code. */
     val orbit = OrbitScene(context)
     /** Mochi's 'Peachy' look: a squishy 2D peach bear drawn with Canvas. */
@@ -83,7 +84,7 @@ class GlLoop(
     val drop = DropScene()
     /** By character id - 1 (Kitty, id 3, is retired; Bolt, id 8, is the robots in [bots]). */
     private val creatures: List<Creature?> = listOf(mochi, null, null, kiwi, glowy, null, null, null, gloop)
-    private val allCreatures: List<Creature> = creatures.filterNotNull() + pet3d + astro + fish + aquarium + orbit + peachy + shadow + bots + statue + duck + drop
+    private val allCreatures: List<Creature> = creatures.filterNotNull() + pet3d + astro + fish + aquarium + orbit + stage + peachy + shadow + bots + statue + duck + drop
     /** The creature this frame wants: by character id, and for Kitty by style (1.. = 3D shapes). */
     private fun pick(): Creature? {
         if (input.character == 8) { bots.look = BOT_LOOKS[input.style.coerceIn(0, BOT_LOOKS.size - 1)]; return bots }
@@ -91,7 +92,8 @@ class GlLoop(
         if (input.character == SHADOW_ID) { shadow.look = SHADOW_LOOKS[input.style.coerceIn(0, SHADOW_LOOKS.size - 1)]; return shadow }
         if (input.character == 1 && input.style == 1) return peachy
         // Gromble is only its 3D looks now: 0 Reaper, 1 Mischief (2 = Mischief as saved by older versions)
-        if (input.character == 6) { orbit.species = if (input.style >= 1) ORBIT_IMP else ORBIT_REAPER; return orbit }
+        // Reaper and Mischief: super wallpapers on a black mirror floor
+        if (input.character == 6) { stage.who = if (input.style >= 1) 1 else 0; return stage }
         if (input.character == SNOWY_ID) return duck
         if (input.character == DROP_ID) return drop
         petSpeciesFor(input.character, input.style, input.coat)?.let { pet3d.species = it; return pet3d }

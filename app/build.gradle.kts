@@ -13,8 +13,8 @@ android {
         applicationId = "app.pulsify.v3"
         minSdk = 26
         targetSdk = 35
-        versionCode = 694
-        versionName = "6.9.4"
+        versionCode = 695
+        versionName = "6.9.5"
     }
 
     // A fixed test key, so every build from GitHub installs as an update over the last one.

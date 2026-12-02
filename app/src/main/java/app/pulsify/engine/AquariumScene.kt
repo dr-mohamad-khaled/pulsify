@@ -193,8 +193,12 @@ class AquariumScene(private val context: Context) : Creature {
             f.dart = .6f; f.vx = s * 220f * dp; f.tx = (f.x + s * 160f * dp).coerceIn(x0 + 30 * dp, x1 - 30 * dp); f.ty = (f.y + rr(-60f, 60f) * dp).coerceIn(y0, y1); f.nextT = time + 2f
             listener?.onDiscovery("aquarium poke")
         } else {
-            for (i in 0 until 5) dots += Dot(x + rr(-14f, 14f) * dp, min(y, h * .5f) + rr(-8f, 8f) * dp, rr(5f, 20f) * dp, 2.6f * dp, 8f, 1)
-            dots += Dot(x, y, 0f, 4f * dp, .8f, 2); listener?.onDiscovery("aquarium feed")
+            // no food: the fish swim over to where you touched, each to its own spot, then roam free again
+            dots += Dot(x, y, 0f, 4f * dp, .8f, 2)
+            for (g in fish) if (!g.sp.jelly && !g.sp.bottom) {
+                g.tx = (x + rr(-70f, 70f) * dp).coerceIn(x0 + 30 * dp, x1 - 30 * dp); g.ty = (y + rr(-50f, 50f) * dp).coerceIn(y0, y1)
+                g.nextT = time + rr(2.5f, 4.5f)
+            }
         }
         return true
     }
@@ -202,7 +206,6 @@ class AquariumScene(private val context: Context) : Creature {
     override fun greet() {}
     override fun perform(trick: String): Boolean {
         when (trick) {
-            "feed" -> { tapAt(rr(.2f, .8f), .3f); return true }
             "bubbles" -> { for (i in 0 until 20) dots += Dot(rr(0f, w.toFloat()), y1 + rr(0f, 30f) * dp, rr(40f, 80f) * dp, rr(2f, 5f) * dp, 99f, 0); return true }
             "puff" -> { fish.filter { it.sp.puff }.forEach { it.puffT = time + 2.5f }; return true }
         }

@@ -183,7 +183,9 @@ val GROMBLE_INFO = CreatureInfo(
     // the World tab adds the code-drawn 3D worlds after these (see envsFor)
     worldsOf(V_VOLCANO, V_HAUNTED, V_CRYSTAL),
     listOf(
-        TrickInfo("notify", "Knock", ""), TrickInfo("walk", "Walk", ""),
+        TrickInfo("SpellCast", "Spell", ""), TrickInfo("Slash", "Slash (Reaper)", ""), TrickInfo("Kick", "Kick (Reaper)", ""),
+        TrickInfo("EvilLaugh", "Evil laugh (Mischief)", ""), TrickInfo("Spin", "Spin (Mischief)", ""), TrickInfo("Boo", "Boo! (Mischief)", ""),
+        TrickInfo("DanceNight", "Dance (Reaper)", ""), TrickInfo("DanceShimmy", "Dance (Mischief)", ""),
     ),
     styles = listOf("Reaper", "Mischief"),
 )

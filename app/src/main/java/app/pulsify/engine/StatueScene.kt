@@ -359,7 +359,7 @@ class StatueScene(private val context: Context) : Creature {
             }
         } ?: stepSpring(dt)
         val music0 = input.audio.source != AudioFrame.Source.NONE
-        if (look.rig == "bot") bot.music(if (music0) input.audio.mid else 0f)
+        if (look.rig == "bot") bot.music(if (music0) input.audio.mid else 0f, if (music0) input.audio.beat else 0f, if (music0) input.audio.bpm else 0f, music0 && input.audio.level > .02f)
         bird.update(dt, time, if (music0) input.audio.bass else 0f)
         // the camera's look-at follows the walking bird's spot (a little slower than the camera itself)
         run {

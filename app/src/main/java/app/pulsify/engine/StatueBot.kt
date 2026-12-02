@@ -105,7 +105,8 @@ class StatueBot : StatueRig {
     }
 
     /** The music's mids (0..1, 0 in silence): the mouth sings with them. */
-    fun music(m: Float) { midT = m }
+    fun music(m: Float, beat: Float, bpm: Float, on: Boolean) { midT = m; beatIn = beat; bpmIn = bpm; playing = on }
+    private var lastReal = -9f; private var beatIn = 0f; private var bpmIn = 0f; private var playing = false
 
     override fun update(dt: Float, time: Float, musicBass: Float) {
         t = time
@@ -116,16 +117,20 @@ class StatueBot : StatueRig {
         if (touching) heldFor += dt
 
         // ---- beats ----
-        beatLevel += (musicBass - beatLevel) * min(1f, dt * 30f)
-        val musicOn = bass + mid > 0.08f
-        if (beatArmed && beatLevel > 0.55f && t - lastBeat > 0.25f) {
+        // beats: the engine's beat pulse (the bass alone often never gets loud enough on real songs)
+        beatLevel = max(beatIn, musicBass * 0.8f)
+        val musicOn = playing || bass + mid > 0.08f
+        if (musicOn && beatArmed && beatLevel > 0.55f && t - lastBeat > 0.25f) {
             beatArmed = false
             if (t - lastBeat < 1.2f) beatGap += ((t - lastBeat) - beatGap) * 0.3f
-            lastBeat = t; beatT = 0f; beats++
+            lastBeat = t; lastReal = t; beatT = 0f; beats++
             if (beats % 8 == 0) move = (move + 1 + rnd.nextInt(2)) % 3
         }
         if (beatLevel < 0.3f) beatArmed = true
         beatT += dt / beatGap.coerceIn(0.3f, 0.9f)
+        // keeps grooving between beats; with music on but no beat found yet, it still dances at the song's tempo
+        run { val gap = if (bpmIn in 60f..200f) 60f / bpmIn else 0.5f
+            if (musicOn && t - lastReal > 3f && t - lastBeat > gap) { lastBeat = t; beatT = 0f; beats++; if (beats % 8 == 0) move = (move + 1) % 3 } }
         groove += ((if (musicOn && t - lastBeat < 1.5f) 1f else 0f) - groove) * min(1f, dt * 2.5f)
 
         // ---- gaze ----

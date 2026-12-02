@@ -670,7 +670,8 @@ private fun TricksPanel(state: AppState, loop: GlLoop?) {
         PanelTitle("Ask ${info.name}", if (last.isEmpty()) "tap a button" else last)
         Gap(6.dp)
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp)) {
-            info.tricks.chunked(2).forEach { pair ->
+            // food is the lantern fish's thing only; the other fish just swim to your finger
+            info.tricks.filter { !(info.id == 5 && state.style != 0 && it.id == "feed") }.chunked(2).forEach { pair ->
                 Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     pair.forEach { t -> TrickButton(t) { loop?.perform(t.id); last = t.label } }
                 }

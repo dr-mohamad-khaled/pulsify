@@ -97,17 +97,18 @@ class StarField {
 
     companion object {
         private const val VS = "attribute vec2 aPos;\nvoid main(){ gl_Position = vec4(aPos, 0.0, 1.0); }\n"
+        // the backdrop: near-black with one faint, smooth band of milky way (the old value-noise nebula showed
+        // its square grid as blocky patches on dark screens); dithered so the dark gradient doesn't band
         private const val NEB_FS = """precision highp float;
 uniform vec2 uRes;
-float h21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
-float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x), f.y); }
-float fbm(vec2 p){ float n = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { n += a * noise(p); p = p * 2.03 + vec2(1.7, 9.2); a *= 0.5; } return n; }
+float h21(vec2 p){ vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 void main(){
-  vec2 px = gl_FragCoord.xy; vec3 col = vec3(0.004, 0.004, 0.012); vec2 q = (px - 0.5 * uRes) / uRes.y;
-  float band = exp(-pow((q.x * 0.6 + q.y * 0.9 + 0.05) * 3.2, 2.0)); float n = fbm(q * 3.0 + 3.0), dust = fbm(q * 7.0 + 11.0);
-  col += band * (vec3(0.05, 0.045, 0.08) * smoothstep(0.35, 0.85, n) - vec3(0.03, 0.025, 0.04) * smoothstep(0.55, 0.8, dust) * 0.6);
-  col += vec3(0.03, 0.012, 0.05) * smoothstep(0.55, 0.95, fbm(q * 1.6 + 30.0)) * 0.8;
+  vec2 px = gl_FragCoord.xy; vec2 q = (px - 0.5 * uRes) / uRes.y;
+  float d = q.x * 0.6 + q.y * 0.9 + 0.05;
+  float band = exp(-d * d * 9.0);
+  float wave = 0.5 + 0.5 * sin(q.x * 4.1 + q.y * 2.3) * sin(q.y * 3.3 - q.x * 1.7);
+  vec3 col = vec3(0.004, 0.004, 0.012) + band * mix(vec3(0.018, 0.016, 0.034), vec3(0.03, 0.02, 0.05), wave);
+  col += (h21(px) - 0.5) / 255.0;
   gl_FragColor = vec4(col, 1.0); }"""
         private const val BLIT_FS = """precision mediump float; uniform sampler2D uTex; uniform vec2 uRes; uniform vec2 uOrg; uniform float uShake;
 void main(){ gl_FragColor = vec4(texture2D(uTex, (gl_FragCoord.xy - uOrg) / uRes).rgb + vec3(0.25, 0.35, 0.6) * uShake * 0.04, 1.0); }"""

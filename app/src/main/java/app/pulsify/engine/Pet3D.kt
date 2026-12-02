@@ -314,6 +314,13 @@ class Pet3D(private val context: Context) {
         GLES20.glUniform1i(fxUni["uTex"]!!, 0)
         quad(0f, x, y, boxHalfUv, boxHalfUv, rot, 1f, 1f, 1f, alpha)
     }
+    /** The sprite mirrored about a floor line below it (a black mirror floor): [feetV] is where the feet sit
+     *  in the sprite (0 bottom .. 1 top); the reflection fades out away from them. */
+    fun reflect(x: Float, y: Float, boxHalfUv: Float, alpha: Float, feetV: Float) {
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0); GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, colTex)
+        GLES20.glUniform1i(fxUni["uTex"]!!, 0)
+        quad(12f, x, y, boxHalfUv, boxHalfUv, 0f, feetV, 0f, 0f, alpha)
+    }
     fun endFx() { GLES20.glDisableVertexAttribArray(0) }
 
     /** Any texture (premultiplied) drawn as a quad, e.g. a speech bubble. Call between beginFx / endFx. */
