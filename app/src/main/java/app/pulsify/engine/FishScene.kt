@@ -72,7 +72,7 @@ class FishScene(private val context: Context) : Creature {
     override fun setGround(y: Float) {}
     private fun layout() {
         // the clownfish model is chunkier than the betta: it is drawn at about half the size
-        size = min(0.4f * halfH, halfW * 0.8f) * (if (model == "clown") 0.45f else 1f)
+        size = min(0.4f * halfH, halfW * 0.8f) * (if (model == "clown") 0.45f else 0.8f)   // the betta: 20% smaller than it was
         floorY = -halfH + bottomInset * 2f * halfH + size * 0.45f
         topY = halfH - size * 0.7f
         x = x.coerceIn(-halfW + size * 0.5f, halfW - size * 0.5f); y = y.coerceIn(floorY, topY)
@@ -209,7 +209,8 @@ class FishScene(private val context: Context) : Creature {
         if (parts.size > 60) parts.subList(0, parts.size - 60).clear()
     }
     // Open water: targets stay well inside the screen so it never parks against an edge.
-    private val innerX get() = max(0.05f, halfW - size * 0.85f)
+    private val innerX get() = max(0.05f, halfW - size * 1.05f)
+    private var nearEdgeFor = 0f
     private val innerBot get() = floorY + size * 0.25f
     private val innerTop get() = max(innerBot + 0.05f, topY - size * 0.25f)
     private fun pickTarget(minDist: Float = size * 0.8f) {
@@ -353,7 +354,15 @@ class FishScene(private val context: Context) : Creature {
         // soft walls: the closer it drifts to an edge the harder the water nudges it back to open water
         if (mode == Mode.SWIM && !(follow && touching)) {
             val ex = abs(x) - innerX
-            if (ex > 0f) vx -= sign(x) * ex * 6f * dt
+            if (ex > 0f) vx -= sign(x) * ex * 14f * dt
+            // never loiter at a side: a target out there is swapped for open water on the other half
+            if (ex > -size * 0.1f) nearEdgeFor += dt else nearEdgeFor = 0f
+            if (nearEdgeFor > 0.7f || (ex > 0f && sign(tx) == sign(x) && abs(tx) > innerX * 0.6f)) {
+                nearEdgeFor = 0f
+                tx = -sign(x) * innerX * (0.2f + 0.6f * Random.nextFloat())
+                ty = innerBot + Random.nextFloat() * (innerTop - innerBot)
+                pause = 0f
+            }
             if (y < innerBot) vy += (innerBot - y) * 4f * dt
             if (y > innerTop && afterArrive == null && curName != "Nest") vy -= (y - innerTop) * 4f * dt
         }

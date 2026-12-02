@@ -191,16 +191,13 @@ fun StatusChip(text: String, live: Boolean, modifier: Modifier = Modifier, color
 /** Animated gradient orb used as the logo. */
 @Composable
 fun OrbLogo(size: Dp = 30.dp) {
-    val c = LocalPulse.current
-    val t = rememberInfiniteTransition(label = "orb")
-    val r by t.animateFloat(0f, 360f, infiniteRepeatable(tween(9000, easing = LinearEasing)), label = "r")
-    Canvas(Modifier.size(size)) {
-        drawCircle(Brush.radialGradient(listOf(c.accent.copy(alpha = 0.45f), Color.Transparent), radius = this.size.minDimension), radius = this.size.minDimension * 0.75f)
-        rotate(r) {
-            drawCircle(Brush.sweepGradient(listOf(c.accent, Color(0xFF9D4EDD), c.accent2, c.accent)), radius = this.size.minDimension / 2.4f)
-        }
-        drawCircle(Color.Black.copy(alpha = 0.55f), radius = this.size.minDimension / 5.2f, center = Offset(this.size.width * 0.56f, this.size.height * 0.44f))
-    }
+    // the app icon itself (the launcher art, without its adaptive-icon padding)
+    androidx.compose.foundation.Image(
+        androidx.compose.ui.res.painterResource(app.pulsify.R.drawable.ic_launcher_art), contentDescription = "Screenpals",
+        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+        modifier = Modifier.size(size).clip(androidx.compose.foundation.shape.RoundedCornerShape(size * 0.28f))
+            .graphicsLayer { scaleX = 1.44f; scaleY = 1.44f },
+    )
 }
 
 /** Ring that fills with bond XP progress. */

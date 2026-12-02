@@ -127,6 +127,7 @@ object Pulse {
             val e = list[env.coerceIn(0, list.size - 1)]
             i.world = e.world
             i.variant = e.skyVariant
+            if (character == 6) i.bgColor = 0xFF000000.toInt()   // Gromble: always pure black
         } else {
             i.world = -1
             i.variant = app.pulsify.core.liveSky(a?.variant ?: s.variant)

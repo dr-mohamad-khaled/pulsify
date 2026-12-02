@@ -148,11 +148,13 @@ fun StudioScreen(state: AppState, onBack: () -> Unit) {
             // Cosmo floats in his own space and Phantoms live in pitch black: no world or time to pick there,
             // and Cosmo has no tricks worth a panel.
             val id = state.character
-            val noWorld = id == app.pulsify.engine.COSMO_ID || id == app.pulsify.engine.SHADOW_ID
+            // Gromble lives on black (no world, no time); the Gloop Gang only picks a plain colour (no time)
+            val noWorld = id == app.pulsify.engine.COSMO_ID || id == app.pulsify.engine.SHADOW_ID || id == 6
+            val noTime = noWorld || id == 9
             buildList {
                 add(Mode.LOOK); if (!noWorld) add(Mode.WORLD)
                 if (id != app.pulsify.engine.COSMO_ID) add(Mode.TRICKS)
-                if (!noWorld) add(Mode.TIME); add(Mode.SOUND)
+                if (!noTime) add(Mode.TIME); add(Mode.SOUND)
             }
         }
         else -> listOf(Mode.SKY, Mode.LOOK, Mode.TIME, Mode.SOUND)
@@ -388,14 +390,14 @@ private fun LookPanel(state: AppState) {
     val info = app.pulsify.engine.creatureInfo(state.character)
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Bottom) {
         // a single style is no choice at all (Kiwi): the row only shows when there is something to pick
-        if (info != null && info.styles.size > 1) {
+        if (info != null && info.styles.withIndex().count { (info.id to it.index) !in app.pulsify.engine.RETIRED_STYLES } > 1) {
             PanelTitle("Style", info.styles.getOrNull(state.style) ?: "")
             LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 // super wallpapers only list their own section (pharaohs, birds or planets)
                 val shown = if (info.id == app.pulsify.engine.STATUE_ID) {
                     val g = app.pulsify.engine.STATUE_LOOKS.getOrNull(state.style)?.group
                     info.styles.withIndex().filter { app.pulsify.engine.STATUE_LOOKS.getOrNull(it.index)?.let { l -> l.group == g && !l.hidden } == true }
-                } else info.styles.withIndex().toList()
+                } else info.styles.withIndex().filter { (info.id to it.index) !in app.pulsify.engine.RETIRED_STYLES }
                 items(shown) { (i, name) -> Pill(name, i == state.style) { state.applyStyle(i) } }
             }
             Gap(10.dp)
@@ -414,7 +416,12 @@ private fun LookPanel(state: AppState) {
             AquariumPanel()
         } else if (info != null && app.pulsify.engine.coatMatters(info, state.style)) {
             PanelTitle(when (info.id) { 1 -> "Flavour"; 4 -> "Species"; 5 -> "Fish"; 8 -> "Paint job"; 9 -> "How many"; app.pulsify.engine.DROP_ID -> "Face"; else -> "Coat" }, info.coats.getOrNull(state.coat)?.name ?: "")
-            OrbRow(info.coats.map { Color(it.base) to Color(it.rim) }, state.coat) { state.applyCoat(it) }
+            if (info.id == 9) {
+                // Gloop Gang: how many blobs, so the answers are numbers
+                Row(Modifier.padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    app.pulsify.engine.GLOOP_SIZES.forEachIndexed { i, n -> Pill(n.toString(), i == state.coat) { state.applyCoat(i) } }
+                }
+            } else OrbRow(info.coats.map { Color(it.base) to Color(it.rim) }, state.coat) { state.applyCoat(it) }
             Gap(10.dp)
         }
         if (state.glowMatters) {

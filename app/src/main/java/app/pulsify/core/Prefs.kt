@@ -32,7 +32,7 @@ class Prefs(context: Context) {
 
     /** The chosen video loop, or -1 when a creature / sky is the wallpaper. */
     var video: Int
-        get() = sp.getInt(K_VIDEO, -1)
+        get() = -1   // video loops are off until they come from a server
         set(v) = sp.edit().putInt(K_VIDEO, v).apply()
 
     /** Each creature remembers its own coat. */
@@ -42,7 +42,7 @@ class Prefs(context: Context) {
 
     /** Each creature remembers its own look (Kitty: 0 = 2D, 1..3 = 3D body shapes). */
     var style: Int
-        get() = sp.getInt(K_STYLE + "_" + character, 0)
+        get() = sp.getInt(K_STYLE + "_" + character, 0).let { app.pulsify.engine.liveStyle(character, it) }
         set(v) = sp.edit().putInt(K_STYLE + "_" + character, v).apply()
 
     /** Each creature's plain-colour background (used by the "Plain Colour" world). */
@@ -117,7 +117,8 @@ class Prefs(context: Context) {
         get() {
             if (!sp.contains(A_CHAR)) commitActive()
             val ch = sp.getInt(A_CHAR, 1).let { if (it in app.pulsify.engine.RETIRED_CREATURES) 1 else it }
-            return Active(ch, sp.getInt(A_VIDEO, -1), sp.getInt(A_VARIANT, 3), sp.getInt(A_STYLE, 0), sp.getInt(A_COAT, 0),
+            // video loops are gone for now (they will come from a server): an old pick of one shows the pal instead
+            return Active(ch, -1, sp.getInt(A_VARIANT, 3), app.pulsify.engine.liveStyle(ch, sp.getInt(A_STYLE, 0)), sp.getInt(A_COAT, 0),
                 sp.getInt(A_ENV, 0), sp.getInt(A_BG, 0xFF000000.toInt()))
         }
 

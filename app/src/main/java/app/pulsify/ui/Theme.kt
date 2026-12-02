@@ -62,20 +62,17 @@ fun pulseColors(accent: Color, accent2: Color): PulseColors {
 val LocalPulse = staticCompositionLocalOf { pulseColors(Color(0xFFCDB4FF), Color(0xFFFFB36B)) }
 
 @OptIn(ExperimentalTextApi::class)
-private fun bricolage(weight: Int, width: Float = 100f, opsz: Float = 48f) = Font(
-    R.font.bricolage, FontWeight(weight),
-    variationSettings = FontVariation.Settings(FontVariation.weight(weight), FontVariation.width(width), FontVariation.Setting("opsz", opsz)),
-)
+private fun jakarta(weight: Int) = Font(R.font.jakarta, FontWeight(weight), variationSettings = FontVariation.Settings(FontVariation.weight(weight)))
 @OptIn(ExperimentalTextApi::class)
 private fun figtree(weight: Int) = Font(R.font.figtree, FontWeight(weight), variationSettings = FontVariation.Settings(FontVariation.weight(weight)))
 
-/** Bricolage Grotesque for names and headings (condensed, big optical size), Figtree for UI text. */
-val DisplayFace = FontFamily(bricolage(760, 86f, 96f), bricolage(600, 92f, 60f))
-val DisplayWideFace = FontFamily(bricolage(700, 100f, 40f))
+/** Plus Jakarta Sans for names and headings, Figtree for UI text. */
+val DisplayFace = FontFamily(jakarta(760), jakarta(600))
+val DisplayWideFace = FontFamily(jakarta(700))
 val TextFace = FontFamily(figtree(400), figtree(500), figtree(600), figtree(700), figtree(800))
 
 object T {
-    val hero = TextStyle(fontFamily = DisplayFace, fontWeight = FontWeight(760), fontSize = 52.sp, letterSpacing = (-0.035).em, lineHeight = 50.sp)
+    val hero = TextStyle(fontFamily = DisplayFace, fontWeight = FontWeight(760), fontSize = 52.sp, letterSpacing = (-0.03).em, lineHeight = 50.sp)
     val display = TextStyle(fontFamily = DisplayFace, fontWeight = FontWeight(760), fontSize = 40.sp, letterSpacing = (-0.03).em, lineHeight = 40.sp)
     val title = TextStyle(fontFamily = DisplayFace, fontWeight = FontWeight(760), fontSize = 27.sp, letterSpacing = (-0.02).em, lineHeight = 30.sp)
     val name = TextStyle(fontFamily = DisplayFace, fontWeight = FontWeight(760), fontSize = 21.sp, letterSpacing = (-0.015).em, lineHeight = 22.sp)

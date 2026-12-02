@@ -82,8 +82,9 @@ val STATUE_LOOKS = listOf(
     StatueLook("Cratered Moon", "moon", 0.5f, Shot(0f, 4f, 5.6f),
         listOf(Shot(-30f, -6f, 4.6f), Shot(18f, 4f, 3.6f), Shot(-80f, 10f, 4.4f), Shot(60f, 16f, 4.8f), Shot(170f, 8f, 5.0f)), spin = 5f, group = "Space"),
     // a living crow standing on the spot (STA2 --crow): it looks around and hops round to face each new camera
-    StatueLook("Midnight Sentinel", "crow", 0.55f, Shot(0f, 6f, 3.7f, 0.05f),
-        listOf(Shot(-38f, 10f, 3.4f, 0.05f), Shot(24f, -5f, 2.7f, 0.22f), Shot(82f, 7f, 3.3f, 0.05f), Shot(-112f, 16f, 3.6f, 0.05f), Shot(158f, 11f, 3.7f, 0.05f)),
+    // (the camera sits 1/0.88 further back than it used to: the crow reads 12% smaller)
+    StatueLook("Midnight Sentinel", "crow", 0.55f, Shot(0f, 6f, 4.2f, 0.05f),
+        listOf(Shot(-38f, 10f, 3.86f, 0.05f), Shot(24f, -5f, 3.07f, 0.22f), Shot(82f, 7f, 3.75f, 0.05f), Shot(-112f, 16f, 4.09f, 0.05f), Shot(158f, 11f, 4.2f, 0.05f)),
         group = "Birds", headY = 0.6f, rig = "crow"),
     // the Indian ringneck in endless flight (STA2 --ringneck), the same drone camera circling it
     StatueLook("Emerald Ringneck", "ring", 0.6f, Shot(0f, 10f, 5.6f, 0.02f),
@@ -94,7 +95,7 @@ val STATUE_LOOKS = listOf(
         listOf(Shot(-30f, 14f, 4.2f), Shot(22f, -6f, 3.8f, 0.03f), Shot(76f, 8f, 4.0f), Shot(-115f, 22f, 4.3f), Shot(160f, 16f, 4.4f)),
         group = "Birds", wingBias = 0.16f, flapAmp = 0.95f, rig = "fly"),
     // the budgie ("love bird"), sitting only
-    perched("Budgie", "budgie", 4.4f, 0.6f),
+    perched("Budgie", "budgie", 5.0f, 0.6f),   // 12% smaller than at 4.4
     // code-drawn space scenes (SpaceFx): two asteroids smash into each other again and again; tap to make them clash
     StatueLook("Asteroid Clash", "proc_asteroids", 0f, Shot(0f, 8f, 6.2f),
         listOf(Shot(-34f, 12f, 5.6f), Shot(20f, -6f, 4.6f), Shot(-95f, 18f, 5.8f), Shot(70f, 24f, 6.2f), Shot(165f, 10f, 5.4f)),
@@ -640,7 +641,7 @@ class StatueScene(private val context: Context) : Creature {
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, quadVbo)
         GLES20.glEnableVertexAttribArray(0); GLES20.glVertexAttribPointer(0, 2, GLES20.GL_FLOAT, false, 0, 0)
         GLES20.glEnable(GLES20.GL_BLEND); GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA)
-        if (glyphVis > 0.01f && look.proc.isEmpty()) {
+        if (glyphVis > 0.01f && look.proc.isEmpty() && look.group == "Pharaohs") {   // the glyphs belong to the pharaohs only
             drawGlyphs(vw, vh)
             GLES20.glActiveTexture(GLES20.GL_TEXTURE0); GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, glyphTex)
             GLES20.glUniform1i(cu("uTex"), 0); GLES20.glUniform1f(cu("uMode"), 1f); GLES20.glUniform1f(cu("uAlpha"), 1f)

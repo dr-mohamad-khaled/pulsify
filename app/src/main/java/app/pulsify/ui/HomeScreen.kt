@@ -85,7 +85,8 @@ fun HomeScreen(state: AppState, onOpenStudio: () -> Unit, onSettings: () -> Unit
         GlLoop(ctx0, provideInput = { input, dt -> Pulse.fillInput(input, dt, preview = true, parallax = 0f) }).also { it.maxFps = 60; it.fpsCap = 30 }
     }
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { heroLoop.setRunning(false); heroLoop.quit(waitMs = 300) } }
-    val list = androidx.compose.foundation.lazy.rememberLazyListState()
+    // kept outside the screen, so coming back from a pal lands where you were (the list and every shelf)
+    val list = HomeScroll.list
     // is our wallpaper the live one? A system call: asked off the main thread, never while the list moves
     // (it used to run on the main thread every 0.9 s and on every return of the hero, a hitch in the scroll)
     var live by remember { mutableStateOf(false) }
@@ -101,10 +102,10 @@ fun HomeScreen(state: AppState, onOpenStudio: () -> Unit, onSettings: () -> Unit
     val cards = remember {
         app.pulsify.engine.CREATURES.filter { it.id !in OWN_SHELF }.flatMap { cr ->
             if (cr.styles.size <= 1) listOf(Triple(cr, -1, cr.name))
-            else cr.styles.mapIndexed { i, n -> Triple(cr, i, n) }
+            else cr.styles.mapIndexed { i, n -> Triple(cr, i, n) }.filter { (c, i, _) -> (c.id to i) !in app.pulsify.engine.RETIRED_STYLES }
         }
     }
-    val enterUntil = remember { android.os.SystemClock.uptimeMillis() + 1200L }
+    val enterUntil = remember { if (list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 0) 0L else android.os.SystemClock.uptimeMillis() + 1200L }
 
     androidx.compose.runtime.CompositionLocalProvider(LocalEnterUntil provides enterUntil) {
     LazyColumn(Modifier.fillMaxSize().background(c.bg), state = list, contentPadding = PaddingValues(bottom = 48.dp)) {
@@ -198,15 +199,6 @@ fun HomeScreen(state: AppState, onOpenStudio: () -> Unit, onSettings: () -> Unit
                         "thumbs/shadow_$i.jpg", l.name, "Touch it. Poke an eye. Leave it alone…", Color(l.line),
                         live = state.isActive(app.pulsify.engine.SHADOW_ID, i),
                     ) { state.applyCharacter(app.pulsify.engine.SHADOW_ID); state.applyStyle(i); onOpenStudio() }
-                }
-            }
-        }
-        item(key = "s204") {
-            Shelf("Video loops", "Endless cinematic loops, no sound", Modifier.enter(4)) {
-                items(app.pulsify.engine.VIDEO_LOOPS) { v ->
-                    PosterCard("thumbs/loop_${v.id}.jpg", v.name, v.line, Color(v.c1), live = state.isActiveVideo(v.id), tall = true) {
-                        state.applyVideo(v.id); onOpenStudio()
-                    }
                 }
             }
         }
@@ -325,9 +317,16 @@ private fun Shelf(title: String, line: String, modifier: Modifier, content: andr
             Text(line, style = T.small, color = c.sub)
         }
         Gap(14.dp)
-        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), content = content)
+        LazyRow(state = HomeScroll.row(title), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), content = content)
         Gap(34.dp)
     }
+}
+
+/** Home's scroll positions live as long as the app, not the screen: back from a pal returns to the same spot. */
+object HomeScroll {
+    val list = androidx.compose.foundation.lazy.LazyListState()
+    private val rows = HashMap<String, androidx.compose.foundation.lazy.LazyListState>()
+    fun row(key: String) = rows.getOrPut(key) { androidx.compose.foundation.lazy.LazyListState() }
 }
 
 /** A poster: the real picture, the name set large over it, one line under. */

@@ -102,8 +102,8 @@ fun worldsOf(vararg pics: EnvInfo): List<EnvInfo> = pics.filter { it.world in PH
 fun envsFor(info: CreatureInfo, style: Int): List<EnvInfo> = when {
     info.id == 5 && style == 3 -> AQUA_TANKS.mapIndexed { i, n -> EnvInfo(n, AQUA_WORLD0 + i, c1 = AQUA_TANK_COLORS[i * 2], c2 = AQUA_TANK_COLORS[i * 2 + 1]) } + PLAIN_ENV + PHOTO_ENV
     // Gromble: the painted worlds (he stands on them, the camera turns him), then the 3D worlds that turn with the camera
-    info.id == 6 -> info.envs.filter { it.world in 0 until SOLID_WORLD } +
-        ORBIT_ENVS.mapIndexed { i, n -> EnvInfo("$n 3D", ORBIT_WORLD0 + i, c1 = ORBIT_ENV_COLORS[i * 2], c2 = ORBIT_ENV_COLORS[i * 2 + 1]) } + PLAIN_ENV + PHOTO_ENV
+    // Gromble (Reaper, Mischief) lives on pure black now; his worlds will come back as super wallpapers
+    info.id == 6 -> listOf(PLAIN_ENV)
     else -> info.envs
 }
 
@@ -123,8 +123,14 @@ fun worlds(photo: List<EnvInfo>, old: List<EnvInfo>, keep: List<EnvInfo> = empty
     return ready + (if (ready.size < 2) old.filter { o -> ready.none { it.name == o.name } } else emptyList()) + keep
 }
 
-/** Creatures taken out of the app (Kitty, Leo, Kalboob, Nutty). A saved pick of one falls back to Mochi. */
-val RETIRED_CREATURES = setOf(2, 3, 7, 12)
+/** Creatures taken out of the app (Kitty, Leo, Kalboob, Nutty, Snowy). A saved pick of one falls back to Mochi. */
+val RETIRED_CREATURES = setOf(2, 3, 7, 10, 12)
+
+/** Looks taken out (creature id to style): Mochi's Jelly Bean. A saved pick of one shows the next look. */
+val RETIRED_STYLES = setOf(1 to 0)
+
+/** The style to show for a saved pick, skipping retired looks. */
+fun liveStyle(character: Int, style: Int): Int = if ((character to style) in RETIRED_STYLES) style + 1 else style
 
 /**
  * Does the coat picker change anything for this creature in this style? Only the looks drawn from
@@ -217,13 +223,8 @@ val GLOOP_INFO = CreatureInfo(
     "Tap one: squish. Drag one and fling it into the others. Hold the screen: they all come over.",
     0xFF8EE03B.toInt(),
     GLOOP_SIZES.mapIndexed { i, n -> CoatInfo(if (n == 8) "Full gang" else "$n blobs", GLOOP_TRAITS[i * 2 % GLOOP_TRAITS.size].base, GLOOP_TRAITS[(i * 2 + 1) % GLOOP_TRAITS.size].base) },
-    listOf(
-        EnvInfo("Jelly Room", 28, c1 = 0xFFC9A6FF.toInt(), c2 = 0xFFFFD6F2.toInt()),
-        EnvInfo("Gum Pool", 29, c1 = 0xFF73F2C8.toInt(), c2 = 0xFFFFC6DA.toInt()),
-        EnvInfo("Moon Jelly", 30, c1 = 0xFF9D5CF2.toInt(), c2 = 0xFFFFE6FA.toInt()),
-        EnvInfo("Sherbet Hills", 31, c1 = 0xFFFFB38F.toInt(), c2 = 0xFFFF9EB8.toInt()),
-        PLAIN_ENV, PHOTO_ENV,
-    ),
+    // black or a plain colour only
+    listOf(PLAIN_ENV),
     listOf(
         TrickInfo("tag", "Tag", "🏃"), TrickInfo("tower", "Jelly tower", "🗼"), TrickInfo("conga", "Conga line", "💃"),
         TrickInfo("peekaboo", "Peekaboo", "🙈"), TrickInfo("bounce", "Bounce", "🔴"), TrickInfo("wave", "Mexican wave", "🌊"),
@@ -274,7 +275,7 @@ val COSMO_INFO = CreatureInfo(
     styles = listOf("Cosmo", "Free Fall"),
 )
 
-val CREATURES: List<CreatureInfo> by lazy { BASE_CREATURES.filter { it.id !in RETIRED_CREATURES } + KIWI_INFO + GLOWY_INFO + GROMBLE_INFO + BOLT_INFO + GLOOP_INFO + SNOWY_INFO + COSMO_INFO + DROP_INFO }
+val CREATURES: List<CreatureInfo> by lazy { BASE_CREATURES.filter { it.id !in RETIRED_CREATURES } + KIWI_INFO + GLOWY_INFO + GROMBLE_INFO + BOLT_INFO + GLOOP_INFO + COSMO_INFO + DROP_INFO }
 
 /** Droppy: a living drop of liquid, as big as the battery is full. Looks = liquids, coats = faces. */
 val DROP_INFO = CreatureInfo(

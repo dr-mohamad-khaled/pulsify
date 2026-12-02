@@ -582,6 +582,17 @@ class GlLoop(
         FrameCapture.trickNow()?.let { active?.perform(it) }
         lastFrameNs = now
 
+        // The surface's real size wins over what we were told: a resize that got lost (a page transition, a
+        // folding or very large screen) left part of the screen black (bars at the sides, a world in the bottom half).
+        run {
+            val q = IntArray(1)
+            if (EGL14.eglQuerySurface(display, eglSurface, EGL14.EGL_WIDTH, q, 0)) {
+                val qw = q[0]
+                if (EGL14.eglQuerySurface(display, eglSurface, EGL14.EGL_HEIGHT, q, 0) && qw > 0 && q[0] > 0 && (qw != surfW || q[0] != surfH)) {
+                    surfW = qw; surfH = q[0]; setupTarget()
+                }
+            }
+        }
         val t0 = System.nanoTime()
         provideInput(input, dt)
         ensureParts()

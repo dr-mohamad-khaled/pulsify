@@ -100,21 +100,21 @@ private val OUT = CubicBezierEasing(.2f, .9f, .2f, 1f)
 
 private class Page(val over: String, val l1: String, val l2: String, val body: String, val acc: Color)
 private val PAGES = listOf(
-    Page("Screenpals", "Your phone has", "a personality now.", "Real-time pals living inside your home screen.", LAV),
-    Page("Interactive live wallpapers", "Tap, drag, or fling.", "They actually react.", "Right there on your home screen. Go on, touch one.", AMB),
-    Page("Music and status", "Dances to your music.", "Reacts to your phone.", "Low battery, charging, a song coming on: your pal notices all of it.", VIO),
-    Page("Super wallpapers", "The next stage of", "interactive wallpapers.", "Every unlock is a cinematic scene. Every swipe is a new perspective.", AMB),
-    Page("Battery efficient · zero slowdowns", "Pick who moves in", "first.", "Built to stay fast and light on battery.", LAV),
+    Page("Screenpals", "Little creatures", "for your home screen.", "They move about, notice things and wait for you to poke them.", LAV),
+    Page("Live wallpapers", "Tap it, drag it,", "flick it away.", "Each pal answers your finger in its own way. Try this one.", AMB),
+    Page("Music and battery", "Play a song", "and they dance.", "Plug in your phone or let it run low, and your pal notices that too.", VIO),
+    Page("Super wallpapers", "A whole scene", "behind your icons.", "Swipe between your home pages and the camera moves with you.", AMB),
+    Page("Light on battery", "Pick who", "moves in first.", "You can change it any time.", LAV),
 )
 
 /** One pal on the pick page: what it sets (character, style, liquid variant) and its card. */
 class IntroPick(val id: Int, val style: Int, val variant: Int, val name: String, val pic: String)
 private val CAST = listOf(
     IntroPick(15, 0, 0, "Droppy", "thumbs/creature_15_0.jpg"),
-    IntroPick(1, 0, 0, "Jelly Bean", "thumbs/creature_1_0.jpg"),
+    IntroPick(1, 1, 0, "Peachy", "thumbs/creature_1_1.jpg"),
     IntroPick(8, 0, 0, "Bots", "thumbs/creature_8_0.jpg"),
     IntroPick(4, 0, 0, "Kiwi", "thumbs/creature_4.jpg"),
-    IntroPick(10, 0, 0, "Snowy", "thumbs/creature_10.jpg"),
+    IntroPick(14, 17, 0, "Nimbus Bot", "thumbs/statue_17.jpg"),
     IntroPick(5, 1, 0, "Deep Sea", "thumbs/creature_5_1.jpg"),
     IntroPick(6, 0, 0, "Reaper", "thumbs/creature_6_0.jpg"),
     IntroPick(9, 0, 0, "Gloop Gang", "thumbs/creature_9.jpg"),
@@ -288,7 +288,7 @@ private fun Starfield(pos: Float, acc: Color) {
 // ------------------------------------------------------------------ 1: the logo and a fast reel of pals
 private class ReelPal(val pic: String, val name: String, val acc: Color)
 private val REEL = listOf(
-    ReelPal("thumbs/creature_1_0.jpg", "Jelly Bean", Color(0xFFFF4F72)),
+    ReelPal("thumbs/creature_1_1.jpg", "Peachy", Color(0xFFFF9EB8)),
     ReelPal("thumbs/creature_15_0.jpg", "Droppy", Color(0xFF6EC8FF)),
     ReelPal("thumbs/creature_8_0.jpg", "Orbi", Color(0xFF5EF0D8)),
     ReelPal("thumbs/statue_0.jpg", "Tutankhamun", AMB),
@@ -296,7 +296,7 @@ private val REEL = listOf(
     ReelPal("thumbs/creature_6_0.jpg", "Reaper", Color(0xFFB380FF)),
     ReelPal("thumbs/sky_10.jpg", "Fireworks", Color(0xFFFF4FA8)),
     ReelPal("thumbs/creature_5_1.jpg", "Crimson Betta", Color(0xFFFF5A5A)),
-    ReelPal("thumbs/creature_10.jpg", "Snowy", Color(0xFFFFB45C)),
+    ReelPal("thumbs/statue_17.jpg", "Nimbus Bot", LAV),
     ReelPal("thumbs/shadow_0.jpg", "Phantom", Color(0xFFFF2EC4)),
     ReelPal("thumbs/creature_11_0.jpg", "Cosmo", Color(0xFF9DB8FF)),
     ReelPal("thumbs/sky_6.jpg", "Watercolors", Color(0xFFFF6FB5)),
@@ -427,8 +427,8 @@ private fun Chip(text: String, on: Boolean, color: Color, onClick: (() -> Unit)?
 }
 
 // ------------------------------------------------------------------ 2: touch a real pal
-private val TOUCH_PALS = listOf(Triple(15, 0, "Droppy"), Triple(1, 0, "Jelly Bean"), Triple(8, 1, "Bot"))
-private val TOUCH_STILLS = listOf("thumbs/creature_15_0.jpg", "thumbs/creature_1_0.jpg", "thumbs/creature_8_1.jpg")
+private val TOUCH_PALS = listOf(Triple(15, 0, "Droppy"), Triple(1, 1, "Peachy"), Triple(8, 1, "Bot"))
+private val TOUCH_STILLS = listOf("thumbs/creature_15_0.jpg", "thumbs/creature_1_1.jpg", "thumbs/creature_8_1.jpg")
 
 @Composable
 private fun TouchStage(live: Boolean) {

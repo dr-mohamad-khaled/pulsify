@@ -49,7 +49,7 @@ class Fx(private val context: Context) {
     private val r = RectF()
     private val ink = Ink()
     private val face: Typeface by lazy {
-        val base = try { androidx.core.content.res.ResourcesCompat.getFont(context, app.pulsify.R.font.bricolage) } catch (_: Throwable) { null } ?: Typeface.DEFAULT
+        val base = try { androidx.core.content.res.ResourcesCompat.getFont(context, app.pulsify.R.font.jakarta) } catch (_: Throwable) { null } ?: Typeface.DEFAULT
         if (Build.VERSION.SDK_INT >= 28) Typeface.create(base, 760, false) else Typeface.create(base, Typeface.BOLD)
     }
 
