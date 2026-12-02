@@ -1,8 +1,8 @@
-name: Space wallpapers capture
+name: Site screenshots
 
 on:
   push:
-    branches: [space-wallpapers]
+    branches: [site-screens]
   workflow_dispatch:
 
 permissions:
@@ -35,9 +35,6 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Install ffmpeg
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
-
       - name: Capture on emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -48,20 +45,20 @@ jobs:
           ram-size: 4096M
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: bash ci/capture.sh
+          script: bash ci/screens.sh
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: space-recordings
-          path: cap-out
+          name: site-screens
+          path: shots-out
 
       - name: Push recordings to a branch
         if: always()
         run: |
           git config user.name "ci"; git config user.email "ci@users.noreply.github.com"
-          git checkout --orphan space-wallpapers-out
+          git checkout --orphan site-screens-out
           git rm -rfq --cached . >/dev/null
-          git add -f cap-out
-          git commit -qm "recordings ${{ github.run_number }}"
-          git push -f origin space-wallpapers-out
+          git add -f shots-out
+          git commit -qm "screens ${{ github.run_number }}"
+          git push -f origin site-screens-out
