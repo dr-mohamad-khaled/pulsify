@@ -8,5 +8,5 @@ A = os.path.join(os.path.dirname(__file__), '../../app/src/main/assets/statues')
 for m in sys.argv[1:]:
     shutil.copy(f'{A}/{m}.sta', f'p_{m}.sta')
     for k in ['c', 'n', 'mr']:
-        Image.open(f'{A}/{m}_{k}.webp').convert('RGB').resize((1024, 1024), Image.LANCZOS).save(f'p_{m}_{k}.webp', quality=88)
+        Image.open(f'{A}/{m}_{k}.webp').convert('RGB').save(f'p_{m}_{k}.webp', quality=90)
     shutil.copy(f'../../app/build/bake/{m}.json', f'p_{m}.json')

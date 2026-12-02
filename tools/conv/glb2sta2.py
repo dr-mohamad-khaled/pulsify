@@ -30,7 +30,7 @@ import meshoptimizer as mo
 ap = argparse.ArgumentParser()
 ap.add_argument('src'); ap.add_argument('name'); ap.add_argument('outdir')
 ap.add_argument('--tris', type=int, default=0); ap.add_argument('--fit', type=float, default=0)
-ap.add_argument('--bird', action='store_true'); ap.add_argument('--crow', action='store_true'); ap.add_argument('--ringneck', action='store_true'); ap.add_argument('--cockatiel', action='store_true'); ap.add_argument('--perch', default=''); ap.add_argument('--tex', type=int, default=2048); ap.add_argument('--lossless', action='store_true'); ap.add_argument('--bot', action='store_true')
+ap.add_argument('--bird', action='store_true'); ap.add_argument('--crow', action='store_true'); ap.add_argument('--ringneck', action='store_true'); ap.add_argument('--cockatiel', action='store_true'); ap.add_argument('--perch', default=''); ap.add_argument('--tex', type=int, default=2048); ap.add_argument('--lossless', action='store_true'); ap.add_argument('--bot', action='store_true'); ap.add_argument('--pn', type=int, default=0); ap.add_argument('--smooth', type=float, default=0); ap.add_argument('--sharpen', type=float, default=0)
 A = ap.parse_args()
 
 b = open(A.src, 'rb').read()
@@ -69,6 +69,79 @@ if A.bird or A.crow or A.ringneck or A.cockatiel or A.perch or A.bot:
                 m = (JI[:, k] == bi) & out
                 JI[m, k] = ti
             print('cut', bone, int(out.sum()), 'verts handed to', to)
+
+# ---- smooth normals ----
+# Meshy's rigged exports come flat-shaded (each triangle its own normal), which lights every facet. Rebuild the
+# normals from the faces around each corner, area weighted, leaving real creases (sharper than --smooth degrees).
+if A.smooth > 0:
+    tri = I.reshape(-1, 3)
+    fn = np.cross(P[tri[:, 1]] - P[tri[:, 0]], P[tri[:, 2]] - P[tri[:, 0]])   # length = 2 x area
+    fu = fn / np.maximum(np.linalg.norm(fn, axis=1, keepdims=True), 1e-12)
+    key = np.round(P * 1e5).astype(np.int64)
+    _, grp = np.unique(key, axis=0, return_inverse=True); grp = grp.reshape(-1)
+    # corners per position group
+    cg = grp[tri.reshape(-1)]; cf = np.repeat(np.arange(len(tri)), 3); cv = tri.reshape(-1)
+    order = np.argsort(cg, kind='stable'); cg, cf, cv = cg[order], cf[order], cv[order]
+    starts = np.flatnonzero(np.r_[True, cg[1:] != cg[:-1]]); ends = np.r_[starts[1:], len(cg)]
+    cosT = np.cos(np.radians(A.smooth)); newN = N.copy()
+    for s0, e0 in zip(starts, ends):
+        fs = cf[s0:e0]; vs = cv[s0:e0]
+        U = fu[fs]; M = (U @ U.T) >= cosT
+        sm = M.astype(np.float32) @ fn[fs]
+        sm /= np.maximum(np.linalg.norm(sm, axis=1, keepdims=True), 1e-12)
+        newN[vs] = sm
+    N = newN.astype(np.float32)
+    print('smoothed normals at', A.smooth, 'degrees')
+
+# ---- optional smoothing: PN triangles (curved patches through the vertex normals) ----
+# Meshy's rigged exports are 10-15k triangles: flat facets and a jagged outline. Every triangle becomes
+# a cubic patch through its corners and their (welded) normals, cut into --pn^2 smaller triangles.
+if A.pn > 1:
+    L = A.pn; tri = I.reshape(-1, 3)
+    key = np.round(P * 1e5).astype(np.int64)
+    _, grp = np.unique(key, axis=0, return_inverse=True); grp = grp.reshape(-1)
+    gn = np.zeros((grp.max() + 1, 3), np.float32); np.add.at(gn, grp, N)
+    Nw = gn[grp]; Nw /= np.maximum(np.linalg.norm(Nw, axis=1, keepdims=True), 1e-8)
+    p1, p2, p3 = P[tri[:, 0]], P[tri[:, 1]], P[tri[:, 2]]; n1, n2, n3 = Nw[tri[:, 0]], Nw[tri[:, 1]], Nw[tri[:, 2]]
+    dot = lambda a, b: np.sum(a * b, 1, keepdims=True)
+    b210 = (2 * p1 + p2 - dot(p2 - p1, n1) * n1) / 3; b120 = (2 * p2 + p1 - dot(p1 - p2, n2) * n2) / 3
+    b021 = (2 * p2 + p3 - dot(p3 - p2, n2) * n2) / 3; b012 = (2 * p3 + p2 - dot(p2 - p3, n3) * n3) / 3
+    b102 = (2 * p3 + p1 - dot(p1 - p3, n3) * n3) / 3; b201 = (2 * p1 + p3 - dot(p3 - p1, n1) * n1) / 3
+    E = (b210 + b120 + b021 + b012 + b102 + b201) / 6; V = (p1 + p2 + p3) / 3; b111 = E + (E - V) / 2
+    smp = [(a_, b_) for a_ in range(L + 1) for b_ in range(L + 1 - a_)]; sid = {ab: i for i, ab in enumerate(smp)}
+    nT, nS = len(tri), len(smp)
+    newP = np.zeros((nT, nS, 3), np.float32); newN = np.zeros((nT, nS, 3), np.float32); newUV = np.zeros((nT, nS, 2), np.float32)
+    nj = int(JI.max()) + 1 if JI is not None else 0
+    dense = np.zeros((len(P), nj), np.float32) if JI is not None else None
+    if JI is not None:
+        for k in range(4): np.add.at(dense, (np.arange(len(P)), JI[:, k]), WT[:, k])
+    newW = np.zeros((nT, nS, nj), np.float32) if JI is not None else None
+    for si, (a_, b_) in enumerate(smp):
+        u = a_ / L; v = b_ / L; w_ = 1 - u - v
+        newP[:, si] = (w_**3 * p1 + u**3 * p2 + v**3 * p3 + 3 * w_ * w_ * u * b210 + 3 * w_ * u * u * b120 + 3 * w_ * w_ * v * b201
+                       + 3 * u * u * v * b021 + 3 * w_ * v * v * b102 + 3 * u * v * v * b012 + 6 * w_ * u * v * b111)
+        newN[:, si] = w_ * N[tri[:, 0]] + u * N[tri[:, 1]] + v * N[tri[:, 2]]
+        newUV[:, si] = w_ * UV[tri[:, 0]] + u * UV[tri[:, 1]] + v * UV[tri[:, 2]]
+        if dense is not None: newW[:, si] = w_ * dense[tri[:, 0]] + u * dense[tri[:, 1]] + v * dense[tri[:, 2]]
+    sub = []
+    for a_ in range(L):
+        for b_ in range(L - a_):
+            sub.append((sid[(a_, b_)], sid[(a_ + 1, b_)], sid[(a_, b_ + 1)]))
+            if a_ + b_ < L - 1: sub.append((sid[(a_ + 1, b_)], sid[(a_ + 1, b_ + 1)], sid[(a_, b_ + 1)]))
+    sub = np.array(sub, np.int64)
+    flatI = (np.arange(nT)[:, None, None] * nS + sub[None]).reshape(-1)
+    fP = newP.reshape(-1, 3); fN = newN.reshape(-1, 3); fUV = newUV.reshape(-1, 2)
+    # merge the copies a shared edge makes in both of its triangles
+    k2 = np.hstack([np.round(fP * 1e5), np.round(fUV * 1e6)]).astype(np.int64)
+    _, first, inv = np.unique(k2, axis=0, return_index=True, return_inverse=True); inv = inv.reshape(-1)
+    P, N, UV = fP[first], fN[first], fUV[first]
+    N /= np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-8)
+    if dense is not None:
+        fW = newW.reshape(-1, nj)[first]
+        top = np.argsort(-fW, 1)[:, :4]; tw = np.take_along_axis(fW, top, 1); tw /= np.maximum(tw.sum(1, keepdims=True), 1e-8)
+        JI, WT = top.astype(np.int32), tw.astype(np.float32)
+    I = inv[flatI].astype(np.uint32)
+    print('PN x%d:' % L, len(I) // 3, 'tris', len(P), 'verts')
 
 # ---- optional simplification ----
 if A.tris and len(I) // 3 > A.tris:
@@ -196,12 +269,16 @@ if A.bird or A.crow or A.ringneck or A.cockatiel or A.perch or A.bot:
             ('thighL', 0, nums(6)), ('shinL', 11, nums(5)), ('footL', 12, nums(4, 3, 2, *range(21, 36))),
             ('thighR', 0, nums(11)), ('shinR', 14, nums(10)), ('footR', 15, nums(9, 8, 7, *range(36, 51))),
         ]
-    if A.bot:  # Nimbus Bot: body and head rigid; two arms (x- side = 1..3, x+ side = 4..6)
-        R = [
-            ('body', -1, nums(0, 1)),
-            ('shL', 0, nums(5)), ('elL', 1, nums(4)), ('handL', 2, nums(3, 2, *range(10, 26))),
-            ('shR', 0, nums(9)), ('elR', 4, nums(8)), ('handR', 5, nums(7, 6, *range(26, 42))),
-        ]
+    if A.bot:  # Nimbus Bot: rigid body; each arm: shoulder, elbow, hand (pivot at the wrist), 4 fingers x 2 joints
+        def arm(sd, sh, el, wr, palm, fingers, base):
+            out = [('sh' + sd, 0, nums(sh)), ('el' + sd, base, nums(el)), ('hand' + sd, base + 1, nums(wr, palm))]
+            for fi, chain in enumerate(fingers):
+                out += [('f%d%s' % (fi, sd), base + 2, nums(chain[0])), ('f%d%st' % (fi, sd), base + 3 + fi * 2, nums(*chain[1:]))]
+            return out
+        # fingers, back to front: three fingers, then the thumb (it sits higher and in front)
+        R = [('body', -1, nums(0, 1))]
+        R += arm('L', 5, 4, 3, 2, [(13, 12, 11, 10), (25, 24, 23, 22), (21, 20, 19, 18), (17, 16, 15, 14)], 1)
+        R += arm('R', 9, 8, 7, 6, [(29, 28, 27, 26), (41, 40, 39, 38), (37, 36, 35, 34), (33, 32, 31, 30)], 12)
     fold = np.full(len(joints), -1, np.int32); pivots = []
     for ri, (nm, par, members) in enumerate(R):
         real = [m for m in members if not m.startswith('@')]
@@ -213,6 +290,7 @@ if A.bird or A.crow or A.ringneck or A.cockatiel or A.perch or A.bot:
     acc_w = np.zeros((nv, nb), np.float32)
     for k in range(4): np.add.at(acc_w, (np.arange(nv), fold[JI[:, k]]), WT[:, k])
     top = np.argsort(-acc_w, 1)[:, :4]; tw = np.take_along_axis(acc_w, top, 1)
+    if A.bot: tw[:, 0] = 1; tw[:, 1:] = 0   # a robot: every vertex rides one part, nothing bends
     tw /= np.maximum(tw.sum(1, keepdims=True), 1e-8)
     qw = np.round(tw * 255).astype(np.int32); qw[:, 0] += 255 - qw.sum(1)
     bones = (R, np.array(pivots, np.float32), top.astype(np.uint8), np.clip(qw, 0, 255).astype(np.uint8))
@@ -237,6 +315,9 @@ def img(ti, out, size, q):
     data = BIN[bv.get('byteOffset', 0): bv.get('byteOffset', 0) + bv['byteLength']]
     im = Image.open(io.BytesIO(data)).convert('RGB')
     if im.size != (size, size): im = im.resize((size, size), Image.LANCZOS)
+    if out == 'c' and A.sharpen > 0:
+        from PIL import ImageFilter
+        im = im.filter(ImageFilter.UnsharpMask(radius=1.4, percent=int(A.sharpen * 100), threshold=2))
     # --lossless keeps every detail of the Meshy textures (bigger files, no compression blocks in fur and feathers)
     if A.lossless: im.save(f'{A.outdir}/{A.name}_{out}.webp', 'WEBP', lossless=True, quality=100, method=6)
     else: im.save(f'{A.outdir}/{A.name}_{out}.webp', 'WEBP', quality=q, method=6)

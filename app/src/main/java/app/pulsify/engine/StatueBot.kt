@@ -13,8 +13,9 @@ import kotlin.math.sin
  * and mouth are dots drawn by the statue shader from [face], so they can blink, look and talk.
  *
  * Bones (conv/glb2sta2.py --bot): 0 body (pivot at the bottom, so it rocks like a roly-poly toy),
- * 1-3 the arm on -x (shoulder, elbow, hand), 4-6 the arm on +x. Every part is rigid: nothing bends
- * inside the shell or the face, only whole parts turn on their joints.
+ * 1-11 the arm on -x: shoulder, elbow, hand (pivot at the wrist), then four fingers of two joints each
+ * (three fingers back to front, then the thumb); 12-22 the arm on +x. Every vertex rides exactly one
+ * part (rigid weights), so nothing bends inside the shell, the face or the metal of the arms.
  *
  * The model has a second visor on its back. The body always turns to the camera and is never allowed
  * more than [MAX_OFF] away from it, so the back can never come into view.
@@ -193,36 +194,76 @@ class StatueBot : StatueRig {
         dy += 0.16f * hopY
         setRot(0, tiltX + 0.02f * sin(t * 1.1f) - 0.05f * bass, by, tiltZ + 0.025f * sin(t * 0.83f) + 0.05f * bass * sin(t * 6.4f))
 
-        // arms: a soft swing all the time, a wave, a stretch, a hello; music makes them sway
+        // ---- arms: per side, shoulder roll "out", shoulder pitch "fwd" (negative = forward), elbow bend,
+        // wrist (flex towards the body, twist, side bend) and the grip of the fingers (0 open .. 1 fist) ----
         val sw = sin(t * 1.7f + 0.6f)
-        var aA = 0.05f + 0.03f * sw; var aB = 0.05f - 0.03f * sw         // out from the body (shoulder roll)
-        var fA = 0f; var fB = 0f                                       // forward (shoulder pitch)
-        var eA = 0.1f; var eB = 0.1f                                   // elbow bend forward
-        var hA = 0f; var hB = 0f                                       // hand turn
+        val out = floatArrayOf(0.05f + 0.03f * sw, 0.05f - 0.03f * sw)
+        val fwd = floatArrayOf(0f, 0f)
+        val elb = floatArrayOf(0.12f, 0.12f)
+        val wFlex = floatArrayOf(0.05f * sin(t * 0.9f), 0.05f * sin(t * 0.9f + 1.3f))
+        val wTwist = floatArrayOf(0f, 0f); val wSide = floatArrayOf(0f, 0f)
+        val grip = floatArrayOf(0.35f + 0.06f * sin(t * 0.7f), 0.35f + 0.06f * sin(t * 0.7f + 2f))
+        val point = floatArrayOf(0f, 0f)       // 1: the first finger straight, the rest curled in
+        val spread = floatArrayOf(0f, 0f)
         if (bass > 0.05f || mid > 0.05f) {
             val g = sin(t * 7.3f) * (bass * 0.6f + mid * 0.4f)
-            aA += 0.25f * max(0f, g) + 0.1f * bass; aB += 0.25f * max(0f, -g) + 0.1f * bass
-            eA += 0.4f * bass; eB += 0.4f * bass
+            out[0] += 0.25f * max(0f, g) + 0.1f * bass; out[1] += 0.25f * max(0f, -g) + 0.1f * bass
+            elb[0] += 0.45f * bass; elb[1] += 0.45f * bass
+            wFlex[0] += 0.35f * bass; wFlex[1] += 0.35f * bass
+            grip[0] = grip[0] + (0.85f - grip[0]) * bass; grip[1] = grip[1] + (0.85f - grip[1]) * bass   // little fists on the beat
         }
         val u = if (act != Act.NONE) (actT / actLen).coerceIn(0f, 1f) else 0f
         val e = env(u)
         when (act) {
             Act.WAVE, Act.HELLO -> {
-                // one arm goes up and waves from the elbow
+                // one arm goes up, the hand opens and waves from the wrist
+                val k = if (waveSide > 0f) 1 else 0
                 val wv = sin(u * 2f * PI.toFloat() * (if (act == Act.HELLO) 3.5f else 2.5f)) * e
-                if (waveSide > 0f) { aB += 2.3f * e; eB += 0.5f * e; hB += 0.5f * wv; aB += 0.18f * wv } else { aA += 2.3f * e; eA += 0.5f * e; hA += 0.5f * wv; aA += 0.18f * wv }
+                out[k] += 2.25f * e + 0.12f * wv; elb[k] += 0.45f * e
+                wTwist[k] += 1.2f * e                    // palm turns to face you
+                wSide[k] += 0.55f * wv                   // the wave itself
+                grip[k] += (0.02f - grip[k]) * e; spread[k] = e
                 if (act == Act.HELLO) dy += 0.02f * e * sin(u * 12f)
             }
-            Act.STRETCH -> { aA += 2.6f * e; aB += 2.6f * e; eA += 0.15f * e; eB += 0.15f * e; dy += 0.03f * e }
-            Act.PEEK -> { fA -= 0.5f * e; fB -= 0.5f * e; eA += 1.2f * e; eB += 1.2f * e }   // hands come up in front
-            Act.CHAT -> { eA += 0.6f * e * (0.5f + 0.5f * sin(u * 13f)); eB += 0.4f * e }
+            Act.STRETCH -> { for (k in 0..1) { out[k] += 2.55f * e; elb[k] += 0.12f * e; grip[k] += (0f - grip[k]) * e; spread[k] = e; wFlex[k] -= 0.4f * e } ; dy += 0.03f * e }
+            Act.PEEK -> { for (k in 0..1) { fwd[k] -= 0.55f * e; elb[k] += 1.25f * e; wFlex[k] -= 0.5f * e; grip[k] += (0.1f - grip[k]) * e; spread[k] = 0.6f * e } }
+            Act.CHAT -> {
+                // talks with its hands: wrists turn up and over, fingers open and close
+                for (k in 0..1) {
+                    val ph = u * 13f + k * 1.7f
+                    elb[k] += (0.55f + 0.25f * sin(ph)) * e; fwd[k] -= 0.2f * e
+                    wTwist[k] += 0.7f * e * sin(ph * 0.5f); wFlex[k] += 0.3f * e * sin(ph)
+                    grip[k] += (0.25f + 0.3f * sin(ph * 0.8f) - grip[k]) * e
+                }
+            }
             Act.NONE -> {}
         }
-        // touched: it lifts its hands a little, curious
-        if (touching) { eA += 0.35f; eB += 0.35f; fA -= 0.15f; fB -= 0.15f }
-        // -x arm: out is -z roll; +x arm: out is +z roll. Forward is a negative pitch.
-        setRot(1, fA, 0f, -aA); setRot(2, -eA, 0f, 0f); setRot(3, 0f, hA, 0f)
-        setRot(4, fB, 0f, aB); setRot(5, -eB, 0f, 0f); setRot(6, 0f, -hB, 0f)
+        // touched: the arm on the finger's side reaches up and points at it; the other hand curls, curious
+        if (touching) {
+            val k = if (touchX > 0f) 1 else 0     // +x arm is on the screen's right when it faces you
+            val reach = min(1f, heldFor * 4f)
+            out[k] += (0.6f + 1.2f * (-touchY).coerceIn(-0.3f, 0.5f)) * reach; fwd[k] -= 0.7f * reach; elb[k] += 0.25f * reach
+            wFlex[k] -= 0.3f * reach; point[k] = reach
+            elb[1 - k] += 0.35f; fwd[1 - k] -= 0.15f; grip[1 - k] = max(grip[1 - k], 0.55f)
+        }
+        // -x arm (bones 1..11): out is a negative roll, the hand curls towards +x; the +x arm (12..22) mirrors it
+        for (k in 0..1) {
+            val sgn = if (k == 0) -1f else 1f
+            val b = if (k == 0) 1 else 12
+            setRot(b, fwd[k], 0f, sgn * out[k])
+            setRot(b + 1, -elb[k], 0f, 0f)
+            setRot(b + 2, wSide[k], sgn * -wTwist[k], -sgn * wFlex[k])
+            // fingers: 0..2 back to front, 3 the thumb; a fist bends the base and the tip
+            for (f in 0..3) {
+                val stagger = 0.06f * f * sin(t * 2.1f + f)
+                var g = (grip[k] + stagger).coerceIn(0f, 1.05f)
+                if (point[k] > 0f) g = if (f == 2) g * (1f - point[k]) else g + (1f - g) * point[k]
+                val fan = spread[k] * (f - 1.2f) * 0.12f
+                val base = b + 3 + f * 2
+                if (f < 3) { setRot(base, fan, 0f, -sgn * 1.0f * g); setRot(base + 1, 0f, 0f, -sgn * 1.15f * g) }
+                else { setRot(base, 0.35f * g - 0.2f * spread[k], 0f, -sgn * 0.6f * g); setRot(base + 1, 0f, 0f, -sgn * 0.7f * g) }
+            }
+        }
 
         // compose: M_i = M_parent * T(h) R T(-h)
         val L = FloatArray(12)

@@ -40,6 +40,7 @@ const MODELS = [
 // the scripted session (BakeSuperTest)
 const EVENTS = [[0,'flies in'],[3.4,'home page'],[4.5,'swipe'],[7,'swipe'],[9.5,'swipe'],[12,'swipe back'],[13.5,'screen wakes (locked)'],[15.3,'unlock'],[16.5,'swipe'],[18,'finger on the screen'],[21.5,'finger lifted'],[22,'music playing']];
 const W = 1080, H = 2340, D2R = Math.PI / 180;
+const QS = new URLSearchParams(location.search), ZOOM = +(QS.get('zoom') || 1), FX = +(QS.get('fx') || 0), FY = +(QS.get('fy') || 0);
 const canvas = document.getElementById('c');
 const R = new THREE.WebGLRenderer({ canvas, antialias:true });
 R.setPixelRatio(Math.min(2, devicePixelRatio)); R.setClearColor(0x000000, 1);
@@ -52,7 +53,7 @@ const tex = f => new Promise(r => tl.load(f, t => { t.flipY = false; t.wrapS = t
 const cache = {};
 async function load(m) {
   if (cache[m.file]) return cache[m.file];
-  const [buf, js, c, n, mr] = await Promise.all([fetch(`p_${m.file}.sta`).then(r => r.arrayBuffer()), fetch(`p_${m.file}.json`).then(r => r.json()),
+  const [buf, js, c, n, mr] = await Promise.all([fetch(`p_${m.file}_sta.json`).then(r => r.json()).then(j => Uint8Array.from(atob(j.sta), ch => ch.charCodeAt(0)).buffer), fetch(`p_${m.file}.json`).then(r => r.json()),
     tex(`p_${m.file}_c.webp`), tex(`p_${m.file}_n.webp`), tex(`p_${m.file}_mr.webp`)]);
   const dv = new DataView(buf); const nv = dv.getUint32(4, true), ni = dv.getUint32(8, true);
   const S = [dv.getFloat32(24, true), dv.getFloat32(28, true), dv.getFloat32(32, true)];
@@ -112,11 +113,12 @@ function frame() {
   cam.fov = fovY; cam.aspect = aspect; cam.updateProjectionMatrix();
   const time = f.t, live = f.d < 10;
   const hovAz = live ? Math.sin(time * .31) * .9 + Math.sin(time * .13) * .6 : 0, hovEl = live ? Math.sin(time * .23 + 1) * .6 : 0;
-  const a = (f.az + hovAz) * D2R, e = (f.el + hovEl) * D2R, d = f.d * (1 + (live ? Math.sin(time * .19) * .025 : 0));
-  const ox = f.lx, oz = f.lz;
-  const cx = ox + Math.sin(a) * Math.cos(e) * d, cy = f.y + Math.sin(e) * d, cz = oz + Math.cos(a) * Math.cos(e) * d;
+  const a = (f.az + hovAz) * D2R, e = (f.el + hovEl) * D2R, d = f.d / ZOOM * (1 + (live ? Math.sin(time * .19) * .025 : 0));
+  const ox = f.lx + FX * Math.cos(a), oz = f.lz - FX * Math.sin(a);
+  const ty = f.y + FY;
+  const cx = ox + Math.sin(a) * Math.cos(e) * d, cy = ty + Math.sin(e) * d, cz = oz + Math.cos(a) * Math.cos(e) * d;
   const r = f.roll * D2R;
-  cam.position.set(cx, cy, cz); cam.up.set(Math.sin(r) * Math.cos(a), Math.cos(r), -Math.sin(r) * Math.sin(a)); cam.lookAt(ox, f.y, oz); cam.updateMatrixWorld();
+  cam.position.set(cx, cy, cz); cam.up.set(Math.sin(r) * Math.cos(a), Math.cos(r), -Math.sin(r) * Math.sin(a)); cam.lookAt(ox, ty, oz); cam.updateMatrixWorld();
   const U = cur.mesh.material.uniforms;
   U.uMVP.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
   U.uB.value.set(f.m);
