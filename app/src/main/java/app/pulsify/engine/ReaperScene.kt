@@ -71,6 +71,10 @@ class ReaperScene(private val context: Context) : Creature {
     private var downClip = "Fall"; private var lieT = 0f
     private var peak = 0f
     private var swing = 0f; private var swingV = 0f
+    // where you grabbed him: 0 the middle (both hands up), 1 his head/hood, 2/3 a hand, 4/5 a foot (upside down)
+    private var grabPart = 0; private var hangEq = 0f; private var edgeHit = 0f
+    private val partU = FloatArray(6); private val partV = FloatArray(6); private var hipsU = 0f; private var hipsV = 0f
+    private val grabM = FloatArray(3); private val hipsM = FloatArray(3); private val hoodTop = FloatArray(3); private val headMid = FloatArray(3)
     // throws: which airborne pose, a bounce, sticking to the glass
     private var flyClip = "Fall"; private var flyT0 = 0f; private var flyT1 = .05f; private var bounced = false; private var stickT = 0f
     // get-ups: which clip, when he is up, the turn that lines the clip up with how he is lying
@@ -276,7 +280,7 @@ class ReaperScene(private val context: Context) : Creature {
     }
     override fun touchMove(nx: Float, ny: Float): Boolean {
         fnx = nx; fny = ny; fingerAt = time
-        if (grabPending && (hypot((nx - downNx) * halfW, ny - downNy) > .025f || time - downAt > .22f)) { grabPending = false; grab() }
+        if (grabPending && (hypot((nx - downNx) * halfW, ny - downNy) > .025f || time - downAt > .32f)) { grabPending = false; grab() }
         return true
     }
     override fun touchUp(): Boolean {
@@ -377,11 +381,16 @@ class ReaperScene(private val context: Context) : Creature {
     }
     private fun grab() {
         if (ball == Ball.HAND || ball == Ball.FLOAT || ball == Ball.DROP) { ball = Ball.NONE }
-        go(St.HELD); play("Jump5", 0f, .18f, .02f, force = true); listener?.onBondXp(1)
-        swing = 0f; swingV = 0f
+        // which part of him is under your finger (as he was drawn last frame)
+        val u = su(downNx); val v = sv(downNy)
+        var best = hypot(u - hipsU, v - hipsV) * 1.15f; grabPart = 0
+        for (i in 1..5) { val d = hypot(u - partU[i], v - partV[i]); if (d < best) { best = d; grabPart = i } }
+        go(St.HELD); listener?.onBondXp(1)
+        if (grabPart == 0) play("Jump5", 0f, .18f, .02f, force = true) else play("Alert", .5f, .2f, force = true)
+        swingV = 0f
     }
     private fun letGo() {
-        vx = fvx.coerceIn(-6.5f, 6.5f); vy = fvy.coerceIn(-6f, 7.5f); peak = py; bounced = false; stickT = 0f
+        vx = fvx.coerceIn(-9f, 9f); vy = fvy.coerceIn(-7f, 9f); peak = py; bounced = false; stickT = 0f
         launch(hypot(vx, vy))
     }
     /** Airborne: one of a few flailing poses, and a spin that grows with how hard he was thrown. */
@@ -427,10 +436,10 @@ class ReaperScene(private val context: Context) : Creature {
         val good = errs.filter { it.second <= best + .07f }.map { it.first }
         val pick = if (kind != 2 && r < .25f) "REV" else good.random()
         go(St.GETUP)
-        if (pick == "REV" || pet.clips[pick] == null) { upClip = ""; val c = cur!!; curT = c.duration; rate = -1.35f; return }
+        if (pick == "REV" || pet.clips[pick] == null) { upClip = ""; val c = cur!!; curT = c.duration; rate = -2.1f; return }
         // the get-up clip is turned and shifted so it starts from exactly how and where he lies
         upClip = pick; upStand = standAt[pick] ?: 2f
-        val rate = when (pick) { "Up1" -> 1.5f; "Up5" -> 1.8f; else -> 1.1f }
+        val rate = when (pick) { "Up1" -> 2.6f; "Up5" -> 3f; else -> 1.7f }
         play(pick, rate, .45f, 0f, force = true, align = 2)
     }
 
@@ -589,13 +598,23 @@ class ReaperScene(private val context: Context) : Creature {
             }
             St.HELD -> {
                 // dangles from your finger: a pendulum driven by how your finger moves
+                // a pendulum about the point you hold, resting where his weight hangs straight down
+                // (by a foot that is upside down); your finger's jerks swing him
                 val acc = fvx
-                swingV += (-9f * sin(swing) - 1.6f * swingV - acc * 2.2f * cos(swing) * dt * 60f / 60f) * dt
+                val off = wrap(swing - hangEq)
+                if (abs(off) > 2.9f && abs(swingV) < .5f) swingV += sign(off + .01f) * 1.2f       // tip over, don't balance
+                swingV += (-9f * sin(off) - 1.4f * swingV) * dt
                 swingV -= (acc - prevFvx) * .9f; prevFvx = acc
-                swing = (swing + swingV * dt).coerceIn(-1.3f, 1.3f)
+                swing += swingV * dt
+                // swung into the side of the screen: a knock, he bounces back off it
+                if (edgeHit != 0f) {
+                    // a body swinging out past the edge (edgeHit = which side) is pushed back the other way
+                    if (abs(swingV) > .3f || abs(fvx) > 2.5f) { swingV = -swingV * .55f - edgeHit * 1.5f; shake = max(shake, min(.7f, .25f + abs(fvx) * .06f)); anger = min(1f, anger + .25f) }
+                    edgeHit = 0f
+                }
                 hdg += wrap(view - hdg) * min(1f, dt * 5f)
                 // a little struggle
-                curT = .02f + .04f * (.5f + .5f * sin(time * 9f))
+                if (grabPart == 0) curT = .02f + .04f * (.5f + .5f * sin(time * 9f))
                 anger = min(1f, anger + dt * .25f)
             }
             St.FLY -> {
@@ -608,10 +627,11 @@ class ReaperScene(private val context: Context) : Creature {
                     vy -= 7.5f * dt; px += vx * dt; py += vy * dt; peak = max(peak, py)
                     if (abs(px) > lim) {
                         px = sign(px) * lim
-                        if (abs(vx) > 3.6f) { stickT = .35f; vx = 0f; vy = 0f; swingV = 0f; shake = max(shake, .6f); listener?.onBondXp(1) }
+                        if (abs(vx) > 3f) { stickT = .35f; vx = 0f; vy = 0f; swingV = 0f; shake = max(shake, .6f); listener?.onBondXp(1) }
                         else { vx = -vx * .45f; swingV += vx * .8f; shake = max(shake, .25f) }
                     }
-                    if (py > 2.2f) { py = 2.2f; vy = -abs(vy) * .3f }
+                    val top = (halfH - shiftV) * (D - pz) / S + camH - .95f
+                    if (py > top && vy > 0f) { py = top; vy = -abs(vy) * .35f; shake = max(shake, min(.6f, vy * -.1f + .2f)); swingV += (Random.nextFloat() - .5f) * 4f }
                 }
                 swingV += -sin(swing) * 3f * dt; swingV *= exp(-dt * 1.1f); swing += swingV * dt
                 // a flailing loop through the chosen airborne pose
@@ -622,14 +642,14 @@ class ReaperScene(private val context: Context) : Creature {
             St.DOWN -> {
                 px += vx * dt; vx *= exp(-dt * 5f)
                 px = px.coerceIn(-xLimit(pz), xLimit(pz))
-                if (clipDone()) { lieT += dt; if (lieT > .7f + .9f * Random.nextFloat() * dt * 60f) startGetUp() }
+                if (clipDone() || (downClip == "FallDown" && curT > 1.8f)) { lieT += dt; if (lieT > .45f) startGetUp() }
             }
             St.GETUP -> {
                 if (upClip.isEmpty()) {
                     // the fall played backwards
                     val endT = when (downClip) { "Fall" -> .36f; "FallDown" -> .05f; else -> .15f }
                     if (curT <= endT) { go(St.ANGRY); play("Alert", 1f, .45f, align = 1) }
-                } else if (curT >= upStand + .35f || clipDone()) { go(St.ANGRY); play("Alert", 1f, .6f, align = 1) }
+                } else if (curT >= upStand + .12f || clipDone()) { go(St.ANGRY); play("Alert", 1f, .45f, align = 1) }
             }
             St.ANGRY -> {
                 faceCam(view, dt); anger = 1f
@@ -715,6 +735,14 @@ class ReaperScene(private val context: Context) : Creature {
     }
     private fun startDance() { go(St.DANCE); danceAt = time; danceIdx = Random.nextInt(dances.size); play(dances[danceIdx], (bpmNow / 120f).coerceIn(.8f, 1.3f), .45f) }
     private fun faceCam(view: Float, dt: Float) { hdg += wrap(view - hdg) * min(1f, dt * 4f) }
+    /** Lifts an arm from hanging at his side to over his head, about the shoulder, in the torso's own plane. */
+    private fun armUp(M: FloatArray, m: JSONObject, arm: String, side: Float, a: Float) {
+        val sb = m.optInt("spine2Bone") * 12
+        var x = M[sb + 1]; var y = M[sb + 5]; var z = M[sb + 9]                 // the torso's forward/back axis
+        val l = sqrt(x * x + y * y + z * z).let { if (it < 1e-6f) 1f else it }; x /= l; y /= l; z /= l
+        val p = piv3(M, m.optInt(arm + "Bone"), vec(m, arm + "Pivot")); tmpP[0] = p[0]; tmpP[1] = p[1]; tmpP[2] = p[2]
+        rot3(M, ints(m, arm), tmpP, x, y, z, -side * a)
+    }
     private fun startJump() {
         go(St.JUMP); jumpPhase = 0; gotBall = false
         // he reaches about .62 above his feet with his hands up: a low fireball he can catch, a high one he misses
@@ -889,6 +917,13 @@ class ReaperScene(private val context: Context) : Creature {
         rotLocal(M, ints(m, "neck"), m.optInt("neckBone"), vec(m, "neckPivot"), 1f, 0f, 0f, headPitch * .35f * lookW)
         rotLocal(M, ints(m, "head"), hb, vec(m, "headPivot"), 1f, 0f, 0f, headPitch * .65f * lookW + nod)
 
+        // hanging by a hand or upside down by a foot: the arm(s) swing up over the head (down towards the floor)
+        if (st == St.HELD && grabPart >= 2) {
+            val sw = .18f * sin(time * 7f)
+            val up = 2.55f
+            if (grabPart != 3) armUp(M, m, "armL", 1f, (if (grabPart == 2) up else up * .85f) + sw)
+            if (grabPart != 2) armUp(M, m, "armR", -1f, (if (grabPart == 3) up else up * .85f) - sw)
+        }
         // where the eyes, the hands and the right foot are now
         for (i in 0..1) { val e = piv3(M, hb, eyeRest[i]); eyeM[i][0] = e[0]; eyeM[i][1] = e[1]; eyeM[i][2] = e[2] }
         val hfAfter = atan2(-M[ho + 1], M[ho + 5])
@@ -956,22 +991,64 @@ class ReaperScene(private val context: Context) : Creature {
         P.projectBox(origin, sprOut)
         val feetT = (sprOut[1] + 1f) * .5f
         var cu = feetU - sprOut[0] * boxHalf; var cv = feetV - sprOut[1] * boxHalf
-        var pivU = feetU; var pivV = feetV + .45f * kBody
-        if (st == St.HELD) {
+        // his hips on screen (before any turning): the pivot he tumbles and settles about
+        val mt = meta
+        if (mt != null) { val hp = piv3(P.pose, mt.optInt("hipsBone"), vec(mt, "hipsPivot")); hipsM[0] = hp[0]; hipsM[1] = hp[1]; hipsM[2] = hp[2] }
+        P.projectBox(hipsM, sprOut)
+        var pivU = cu + sprOut[0] * boxHalf; var pivV = cv + sprOut[1] * boxHalf
+        if (st == St.HELD && mt != null) {
             proj(fwx, fwy, pz)
             val gu = pr[0]; val gv = pr[1]
-            P.projectBox(handMid, sprOut)
-            cu = gu - sprOut[0] * boxHalf; cv = gv - sprOut[1] * boxHalf
+            // the part you hold sits under your finger
+            val g = when (grabPart) {
+                1 -> { val hp = vec(mt, "headPivot"); hoodTop[0] = hp[0]; hoodTop[1] = hp[1] - .02f; hoodTop[2] = hp[2] + .3f; piv3(P.pose, mt.optInt("headBone"), hoodTop) }
+                2 -> piv3(P.pose, mt.optInt("handLBone"), vec(mt, "handLPivot"))
+                3 -> piv3(P.pose, mt.optInt("handRBone"), vec(mt, "handRPivot"))
+                4 -> piv3(P.pose, mt.optInt("footLBone"), vec(mt, "footLPivot"))
+                5 -> piv3(P.pose, mt.optInt("footRBone"), vec(mt, "footRPivot"))
+                else -> handMid
+            }
+            grabM[0] = g[0]; grabM[1] = g[1]; grabM[2] = g[2]
+            P.projectBox(grabM, sprOut); val gsu = sprOut[0]; val gsv = sprOut[1]
+            cu = gu - gsu * boxHalf; cv = gv - gsv * boxHalf
+            // the angle at which his hips hang straight below your finger
+            P.projectBox(hipsM, sprOut)
+            val hx = (sprOut[0] - gsu); val hy = (sprOut[1] - gsv)
+            if (hx * hx + hy * hy > 1e-5f) hangEq = (-PI.toFloat() / 2f - atan2(hy, hx)).let { wrap(it) }
             pivU = gu; pivV = gv
-            // where that puts his feet in the world
-            px = (fwx - handMid[0] * cos(facing())).coerceIn(-xLimit(pz) - .3f, xLimit(pz) + .3f)
-            py = max(0f, fwy - handMid[2] - .02f)
         }
-        // the wobble turns him about his feet, the swing/tumble about his middle (or your finger): the same pivots
-        // in every state, so nothing jumps when he lands
-        if (abs(wob) > 1e-4f) { val dx = cu - feetU; val dy = cv - feetV; val c = cos(wob); val s = sin(wob); cu = feetU + c * dx - s * dy; cv = feetV + s * dx + c * dy }
+        // the wobble turns him about his feet, the swing/tumble about his hips (or your finger): the same pivots
+        // in every state, so nothing jumps when he lands or is let go
+        if (abs(wob) > 1e-4f) {
+            val c = cos(wob); val s = sin(wob)
+            var dx = cu - feetU; var dy = cv - feetV; cu = feetU + c * dx - s * dy; cv = feetV + s * dx + c * dy
+            if (st != St.HELD) { dx = pivU - feetU; dy = pivV - feetV; pivU = feetU + c * dx - s * dy; pivV = feetV + s * dx + c * dy }
+        }
         if (abs(swing) > 1e-4f) { val dx = cu - pivU; val dy = cv - pivV; val c = cos(swing); val s = sin(swing); cu = pivU + c * dx - s * dy; cv = pivV + s * dx + c * dy }
         val rot = swing + wob
+        // where his parts are on screen now (for picking what you grab) and where his hips are
+        run {
+            val c = cos(rot); val s = sin(rot)
+            fun put(i: Int, mp: FloatArray) { P.projectBox(mp, sprOut); val dx = sprOut[0] * boxHalf; val dy = sprOut[1] * boxHalf; partU[i] = cu + c * dx - s * dy; partV[i] = cv + s * dx + c * dy }
+            if (mt != null) {
+                val hp = vec(mt, "headPivot"); headMid[0] = hp[0]; headMid[1] = hp[1]; headMid[2] = hp[2] + .15f
+                put(1, piv3(P.pose, mt.optInt("headBone"), headMid).copyOf())
+                put(2, piv3(P.pose, mt.optInt("handLBone"), vec(mt, "handLPivot")).copyOf())
+                put(3, piv3(P.pose, mt.optInt("handRBone"), vec(mt, "handRPivot")).copyOf())
+                put(4, piv3(P.pose, mt.optInt("footLBone"), vec(mt, "footLPivot")).copyOf())
+                put(5, piv3(P.pose, mt.optInt("footRBone"), vec(mt, "footRPivot")).copyOf())
+                put(0, hipsM); hipsU = partU[0]; hipsV = partV[0]
+            }
+        }
+        if (st == St.HELD) {
+            // where that leaves him in the world: his hips where they are drawn (so letting go doesn't jump)
+            val zc2 = D - pz
+            val hxw = (hipsU - shU) * zc2 / S + camX; val hyw = (hipsV - shiftV - shV) * zc2 / S + camH
+            px = hxw - hipsM[0] * cos(facing()); py = max(0f, hyw - hipsM[2])
+            // swung into a side of the screen
+            val far = max(abs(partU[1]), max(abs(partU[4]), abs(partU[5])))
+            edgeHit = if (far > halfW * .98f) sign(if (abs(partU[1]) >= far - 1e-4f) partU[1] else if (abs(partU[4]) >= far - 1e-4f) partU[4] else partU[5]) else 0f
+        }
         // body box for touches
         bodyU = feetU; bodyHW = .26f * kBody; bodyV0 = feetV - .05f * kBody; bodyV1 = feetV + 1.05f * kBody
         if (st == St.HELD) { bodyU = cu; bodyV0 = cv - .5f * kBody; bodyV1 = cv + .6f * kBody }

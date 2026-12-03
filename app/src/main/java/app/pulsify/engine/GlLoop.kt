@@ -489,21 +489,32 @@ class GlLoop(
     private var swDownAt = 0L; private var lastOffsetMoveAt = 0L; private var lastPagePosSeen = 0f
     private var allowFingerSwipes = false
 
+    // Taps and long presses: the launcher never hands them to a live wallpaper as such, so we read them
+    // off the raw touches (a short touch that barely moved; a still finger held for half a second).
+    private var tapMoved = false; private var longFired = false
+    private val longRunnable = Runnable {
+        if (touching && !tapMoved && !longFired) { longFired = true; try { active?.longPressAt(swDownX, swDownY) } catch (_: Throwable) {} }
+    }
     fun touchDown(nx: Float, ny: Float) = postSafe {
         touching = true
         swDownX = nx; swDownY = ny; swLastX = nx; swLastY = ny; swDownAt = System.currentTimeMillis()
+        tapMoved = false; longFired = false
+        handler.removeCallbacks(longRunnable); handler.postDelayed(longRunnable, 550L)
         creatureOwnsGesture = active?.touchDown(nx, ny) == true
         if (!creatureOwnsGesture && backdropTouches) { if (worldOn) world.touch(nx, ny) else if (skyOk) scene.touchDown(nx, ny) }
     }
     fun touchMove(nx: Float, ny: Float) = postSafe {
         swLastX = nx; swLastY = ny
+        if (!tapMoved && (abs(nx - swDownX) > .025f || abs(ny - swDownY) > .015f)) { tapMoved = true; handler.removeCallbacks(longRunnable) }
         active?.touchMove(nx, ny)
         if (!creatureOwnsGesture && backdropTouches && !worldOn && skyOk) scene.touchMove(nx, ny)
     }
     fun touchUp() = postSafe {
         touching = false
+        handler.removeCallbacks(longRunnable)
         fingerSwipe()
         active?.touchUp()
+        if (!tapMoved && !longFired && System.currentTimeMillis() - swDownAt < 300L) { try { active?.tapAt(swDownX, swDownY) } catch (_: Throwable) {} }
         if (!creatureOwnsGesture && backdropTouches && !worldOn && skyOk) scene.touchUp()
         creatureOwnsGesture = false
     }

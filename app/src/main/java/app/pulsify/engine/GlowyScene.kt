@@ -165,7 +165,9 @@ class GlowyScene(private val context: Context) : Creature {
         return true
     }
 
-    override fun tapAt(nx: Float, ny: Float): Boolean {
+    // taps are read in touchUp (with the lure flash), so the loop's tap must not fire them twice
+    override fun tapAt(nx: Float, ny: Float): Boolean = true
+    private fun tapAtUnused(nx: Float, ny: Float): Boolean {
         val (ux, uy) = toUv(nx, ny)
         sinceTouch = 0f
         if (onBody(ux, uy)) tapBody() else { flashLure(); if (preyLife <= 0f) spawnPrey(ux, uy) }

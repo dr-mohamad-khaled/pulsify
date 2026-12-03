@@ -168,7 +168,7 @@ class PeachyScene : Creature {
         if (abs(b[0]) < .5f && b[1] > -.05f && b[1] < 1.05f) { tapPal(); return true }
         val lim = halfW / U - .55f; walkTo = clamp(palX + b[0], -lim, lim); return true
     }
-    override fun longPressAt(nx: Float, ny: Float): Boolean { val b = bodyOf(nx, ny); if (abs(b[0]) < .5f && b[1] > -.05f && b[1] < 1.05f) { play("Love"); emit(HEART, palX, .95f, 4); return true }; return false }
+    override fun longPressAt(nx: Float, ny: Float): Boolean = true   // a long press is answered in touchUp ("Love")
     override fun greet() { if (cur == "Idle") play("Wave") }
     override fun swiped(dir: Float, fast: Boolean) { if (cur == "Idle") play(if (fast) "Poke" else "LookAround") }
     private fun tapPal() {

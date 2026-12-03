@@ -13,6 +13,7 @@ scaled to HEIGHT. 77 Mixamo bones are cut to the 34 that move the body (fingers 
 Clips are baked at 30 fps; root travel (hips x/y) is taken out and saved per clip in the json, so the
 scene decides where he goes.
 """
+import math
 import bpy, sys, json, math, struct, os
 import numpy as np
 from mathutils import Matrix, Vector
@@ -76,12 +77,29 @@ rough = np.asarray(Image.open(os.path.join(texdir, base[:-4] + '_roughness.png')
 TH, TW = tex.shape[:2]
 
 uvl = me.uv_layers.active.data
+# Smooth normals. The Meshy mesh is low-poly with flat per-face normals (its viewer smooths them); exported as
+# they are, every triangle of the skull showed. Average the area-weighted normals of the triangles that meet at
+# the same point, but only those within CREASE degrees of each other, so real hard edges (the hood rim) stay.
+CREASE = math.radians(68)
+keyp = lambda co: (round(co.x, 5), round(co.y, 5), round(co.z, 5))
+tri_n = []; at_pos = {}
+for ti, tri in enumerate(me.loop_triangles):
+    a, b, c = (me.vertices[i].co for i in tri.vertices)
+    fn = (b - a).cross(c - a)                    # length = 2 x area: area weighting for free
+    tri_n.append(fn)
+    for vi in tri.vertices: at_pos.setdefault(keyp(me.vertices[vi].co), []).append(ti)
+cosC = math.cos(CREASE)
+def smooth_normal(ti, vi):
+    f0 = tri_n[ti].normalized(); acc = Vector((0, 0, 0))
+    for tj in at_pos[keyp(me.vertices[vi].co)]:
+        fn = tri_n[tj]
+        if fn.length > 0 and fn.normalized().dot(f0) >= cosC: acc += fn
+    return acc.normalized() if acc.length > 0 else f0
 verts = []; vmap = {}; idx = []
-for tri in me.loop_triangles:
+for ti, tri in enumerate(me.loop_triangles):
     for li, vi in zip(tri.loops, tri.vertices):
         u, v = uvl[li].uv
-        n = WN @ (me.loops[li].normal if hasattr(me.loops[li], 'normal') else me.vertices[vi].normal)
-        n = n.normalized()
+        n = (WN @ smooth_normal(ti, vi)).normalized()
         key = (vi, round(u, 5), round(v, 5), round(n.x, 2), round(n.y, 2), round(n.z, 2))
         if key not in vmap:
             vmap[key] = len(verts); verts.append((vi, u, v, n))

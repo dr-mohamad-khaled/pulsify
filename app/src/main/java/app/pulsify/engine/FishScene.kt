@@ -134,7 +134,9 @@ class FishScene(private val context: Context) : Creature {
         held = false
         return true
     }
-    override fun tapAt(nx: Float, ny: Float): Boolean {
+    // taps are read in touchUp, so the loop's tap must not poke twice
+    override fun tapAt(nx: Float, ny: Float): Boolean = true
+    private fun tapAtUnused(nx: Float, ny: Float): Boolean {
         val (ux, uy) = toUv(nx, ny); sinceTouch = 0f
         if (onFish(ux, uy)) poke() else feed(ux, uy)
         return true
