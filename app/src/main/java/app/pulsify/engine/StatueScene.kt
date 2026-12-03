@@ -83,8 +83,9 @@ val STATUE_LOOKS = listOf(
         listOf(Shot(-30f, -6f, 4.6f), Shot(18f, 4f, 3.6f), Shot(-80f, 10f, 4.4f), Shot(60f, 16f, 4.8f), Shot(170f, 8f, 5.0f)), spin = 5f, group = "Space"),
     // a living crow standing on the spot (STA2 --crow): it looks around and hops round to face each new camera
     // (the camera sits 1/0.88 further back than it used to: the crow reads 12% smaller)
-    StatueLook("Crowawa", "crow", 0.55f, Shot(0f, 6f, 4.2f, 0.05f),
-        listOf(Shot(-38f, 10f, 3.86f, 0.05f), Shot(24f, -5f, 3.07f, 0.22f), Shot(82f, 7f, 3.75f, 0.05f), Shot(-112f, 16f, 4.09f, 0.05f), Shot(158f, 11f, 4.2f, 0.05f)),
+    // aimed lower than the other birds so his reflection on the black glass floor is in the picture
+    StatueLook("Crowawa", "crow", 0.55f, Shot(0f, 9f, 4.2f, -0.28f),
+        listOf(Shot(-38f, 12f, 3.86f, -0.26f), Shot(24f, 4f, 3.3f, -0.12f), Shot(82f, 9f, 3.75f, -0.26f), Shot(-112f, 16f, 4.09f, -0.26f), Shot(158f, 12f, 4.2f, -0.26f)),
         group = "Birds", headY = 0.6f, rig = "crow"),
     // the Indian ringneck in endless flight (STA2 --ringneck), the same drone camera circling it
     StatueLook("Emerald Ringneck", "ring", 0.6f, Shot(0f, 10f, 5.6f, 0.02f),
