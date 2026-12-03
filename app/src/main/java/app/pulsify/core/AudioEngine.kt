@@ -47,6 +47,9 @@ class AudioEngine(private val context: Context, private val prefs: Prefs) {
     @Volatile private var rawMid = 0f
     @Volatile private var rawTreble = 0f
     @Volatile private var lastFftAt = 0L
+    /** Last time the FFT carried real sound. Some phones (HyperOS among them) hand the output-mix Visualizer
+     *  nothing but zeros while music plays; then we must not treat the music as silent. */
+    @Volatile private var lastLoudFftAt = 0L
     @Volatile private var beatCounter = 0
     @Volatile private var bpmEstimate = 0f
     private val rawSpectrum = FloatArray(32)
@@ -172,6 +175,7 @@ class AudioEngine(private val context: Context, private val prefs: Prefs) {
         }
         rawBass = norm[0]; rawMid = norm[1]; rawTreble = norm[2]
         lastFftAt = SystemClock.elapsedRealtime()
+        if ((if (bn > 0) b / bn else 0f) + (if (mn > 0) m / mn else 0f) > 0.6f) lastLoudFftAt = lastFftAt
 
         // Beat: bass energy against a moving average, 0.24 s refractory.
         val now = SystemClock.elapsedRealtime()
@@ -205,8 +209,12 @@ class AudioEngine(private val context: Context, private val prefs: Prefs) {
         }
         // the phone said music is playing: keep treating it as playing for 3 s more, so a gap between songs or a
         // short glitch in the system flag doesn't stop the dance
-        val playing = musicActive || (lastPlayingAt > 0 && now - lastPlayingAt < 3000)
-        val liveFft = visualizer != null && now - lastFftAt < 500 && playing
+        // the FFT itself hearing sound counts as music too (some players don't raise the system flag)
+        val fftHears = visualizer != null && now - lastLoudFftAt < 1500
+        if (fftHears) lastPlayingAt = now
+        val playing = musicActive || fftHears || (lastPlayingAt > 0 && now - lastPlayingAt < 3000)
+        // the FFT is only trusted while it carries sound: a Visualizer that reads zeros falls back to the groove
+        val liveFft = fftHears && now - lastFftAt < 500 && playing
         var tb = 0f; var tm = 0f; var tt = 0f
         var beatNow = false
 
@@ -225,7 +233,7 @@ class AudioEngine(private val context: Context, private val prefs: Prefs) {
             demo || silentDemo || playing -> {
                 // Demo groove, or a gentle groove when music plays but we may not read it.
                 val bpm = if (demo) DemoBeat.BPM else 96.0
-                val gain = if (demo) 1f else 0.45f
+                val gain = if (demo) 1f else 0.8f
                 // the demo follows the beat you hear (the audio clock), the gentle groove its own
                 val heard = if (demo) DemoBeat.beatPosition() else null
                 if (heard != null) {

@@ -169,8 +169,8 @@ val REAPER_INFO = CreatureInfo(
     0xFF9D4EDD.toInt(), listOf(CoatInfo("Night", 0xFF000000.toInt(), 0xFF9D4EDD.toInt())),
     listOf(PLAIN_ENV),
     listOf(
-        TrickInfo("fireball", "Fireball", ""), TrickInfo("SpellCast", "Spell", ""), TrickInfo("Slash", "Slash", ""),
-        TrickInfo("Kick", "Kick", ""), TrickInfo("dance", "Dance", ""), TrickInfo("come", "Come here", ""),
+        TrickInfo("fireball", "Fireball", ""), TrickInfo("throw", "Fire at you", ""), TrickInfo("kick", "Kick the glass", ""),
+        TrickInfo("fall", "Drop him", ""), TrickInfo("dance", "Dance", ""), TrickInfo("enter", "Entrance", ""),
     ),
 )
 
@@ -190,7 +190,7 @@ val GLOOP_INFO = CreatureInfo(
     9, "Gloop Gang", "A crew of jelly blobs with their own games. Pick how many.",
     "Tap one: squish. Drag one and fling it into the others. Hold the screen: they all come over.",
     0xFF8EE03B.toInt(),
-    GLOOP_SIZES.mapIndexed { i, n -> CoatInfo(if (n == 8) "Full gang" else "$n blobs", GLOOP_TRAITS[i * 2 % GLOOP_TRAITS.size].base, GLOOP_TRAITS[(i * 2 + 1) % GLOOP_TRAITS.size].base) },
+    GLOOP_SIZES.mapIndexed { i, n -> CoatInfo(listOf("Solo", "Trio", "Squad", "Party")[i], GLOOP_TRAITS[i * 2 % GLOOP_TRAITS.size].col, GLOOP_TRAITS[(i * 2 + 1) % GLOOP_TRAITS.size].col) },
     // black or a plain colour only
     listOf(PLAIN_ENV),
     listOf(

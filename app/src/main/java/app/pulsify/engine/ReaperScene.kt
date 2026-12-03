@@ -2,15 +2,16 @@ package app.pulsify.engine
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Typeface
 import android.opengl.GLES20
 import android.opengl.GLUtils
 import org.json.JSONObject
 import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.atan
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.exp
@@ -23,645 +24,868 @@ import kotlin.math.sqrt
 import kotlin.random.Random
 
 /**
- * Reaper: a little skeleton reaper alone on a black mirror stage, ringed by candle flames, filmed by a camera
- * that orbits him in real 3D.
+ * Reaper: a tiny hooded skeleton standing alone in the dark, on a black mirror floor, staring at you.
  *
- *  - He looks at you: his body turns to face the camera wherever it goes, his head and eyes follow it.
- *  - Touch the screen: his head turns to your finger.
- *  - Swipe: the camera swings round the stage, and he goes to where your finger left the screen — a few
- *    steps for a short swipe, a run for a long one. Page swipes on the home screen swing the camera too.
- *  - Tap him: a slash, a kick or a laugh. Tap the floor: he walks there. Hold: he runs up to you.
- *  - Charging: he conjures a fireball between his hands with the battery level burning inside it.
- *  - Music: he dances at the song's tempo (the fireball floats over his head if he is charging).
+ *  - He stays in the middle of the screen and keeps looking at you (his head follows you through every move).
+ *  - Waking the phone: sometimes he skips in out of the darkness to the middle.
+ *  - Drag him: you lift him up and he dangles from your finger, swinging. Throw him: he flies, lands on his
+ *    back, gets up furious — and then either kicks a fireball at the glass or runs at the screen and kicks it
+ *    (the glass cracks).
+ *  - Now and then he conjures a fireball. Take it from him with your finger: he jumps for it, and if he can't
+ *    reach it he runs to the screen and kicks it angrily. Fling the fireball at him and he's knocked down.
+ *  - Charging: he holds a fireball with the battery level burning in it.
+ *  - Music: he dances, and his eyes, the light under him and his nods follow the beat.
  *
- * World space is GL-like: x right, y up, z towards the camera's starting place; the stage centre is the origin.
- * The model (Blender units, z up) is drawn by [Pet3D] into its own sprite and stamped where the perspective
- * camera sees his feet, at the size it sees him.
+ * World: x right, y up, z towards the viewer; he lives at the origin. A level camera looks at him from
+ * [D] away, so near things get big — the kicks and fireballs come right at the glass.
  */
 class ReaperScene(private val context: Context) : Creature {
     override var listener: SceneListener? = null
     override var bottomInset = 0f
     override val busy: Boolean
-        get() = act != Act.IDLE || fingerOn || abs(camV) > .02f || abs(dollyV) > .02f || (ball > .01f && ball < .99f) || turning
-
+        get() = st != St.IDLE || ball != Ball.NONE || fingerOn || music || decals.isNotEmpty() || sparks.isNotEmpty() || shake > 0f
     override val swipeCooldownMs: Long get() = 0L
 
     private val pet = Pet3D(context)
     private var meta: JSONObject? = null
     private var w = 1; private var h = 1; private var halfW = .5f; private var halfH = 1f
 
-    // ---------------------------------------------------------------- camera
-    private var camYaw = 0f; private var camV = 0f; private var camGoal = 0f
-    private var dolly = 1f; private var dollyV = 0f
-    private val camPos = FloatArray(3); private val fwd = FloatArray(3); private val right = FloatArray(3); private val up = FloatArray(3)
-    private var focal = 2.64f
-    private var S = 1f                 // u-units per world unit at depth 1
-    private var shiftV = 0f            // the view is lifted while the Studio dock covers the bottom
+    // ---------------------------------------------------------------- camera (fixed, level)
+    private val D = 3.6f; private val camH = .5f; private var camX = 0f
+    private var S = 1f; private var shiftV = 0f
+    private var shake = 0f; private var shU = 0f; private var shV = 0f
+    private val zKick = 1.55f
 
-    // ---------------------------------------------------------------- the reaper
-    private enum class Act { IDLE, MOVE, ACTION, CONJURE, DANCE }
-    private var act = Act.IDLE
-    private var px = 0f; private var pz = 0.15f; private var hdg = 0f
-    private var goalX = 0f; private var goalZ = 0f; private var running = false; private var moveSpeed = 0f
-    private var turning = false
-    private var comp = 0f; private var danceFacing = 0f
-    private var actionEnds = 0f
-    private var nextLife = 6f
-    private var stroll = false
+    // ---------------------------------------------------------------- him
+    private enum class St { ENTER, IDLE, HOME, KICK, CAST, KICKBALL, SLASH, DANCE, HELD, FLY, DOWN, GETUP, ANGRY, CHASE, JUMP, HIT }
+    private var st = St.ENTER; private var stT = 0f
+    private var px = 0f; private var py = 0f; private var pz = 0f; private var hdg = 0f
+    private var vx = 0f; private var vy = 0f
+    private var goX = 0f; private var goZ = 0f; private var goRun = false; private var goBack = false; private var goSpeed = 0f
+    private var afterGo: St = St.IDLE
+    private var anger = 0f; private var furious = false
+    private var nextLife = 7f; private var lastTouch = 0f
+    private var castHold = 3f; private var castFast = false
+    private var kicks = 0; private var cracked = false
+    private var jumps = 0; private var jumpPhase = 0; private var jumpApex = 0f; private var gotBall = false
+    private var downClip = "Fall"; private var lieT = 0f
+    private var peak = 0f
+    private var swing = 0f; private var swingV = 0f
+    private var squash = 0f
+    private var dim = 0f
 
     // clips
     private var cur: PetClip? = null; private var curT = 0f; private var rate = 1f
     private var from: PetClip? = null; private var fromT = 0f; private var fromRate = 1f; private var fade = 1f; private var fadeLen = .3f
     private val matA = FloatArray(Pet3D.MAX_BONES * 12); private val matB = FloatArray(Pet3D.MAX_BONES * 12)
     private val ctl = FloatArray(12); private val ctlB = FloatArray(12)
-    private var walkSpeed = .4377f; private var runSpeed = 1.4954f
-    private val dances = listOf("DanceNight", "DanceHipHop", "DanceCardio", "DancePop", "DanceHipHop2")
+    private val faceStart = HashMap<String, Float>(); private val faceMean = HashMap<String, Float>()
+    private var comp = 0f; private var danceFacing = 0f; private var liftOut = false; private var lift = 0f
+    private val dances = listOf("DanceHipHop", "DanceCardio")
     private var danceIdx = 0; private var danceAt = 0f
 
-    // head / eyes / jaw
+    // head
     private var headYaw = 0f; private var headYawV = 0f; private var headPitch = 0f; private var headPitchV = 0f
-    private var jaw = 0f; private var laughT = -9f
-    private var blinkT = 0f; private var nextBlink = 2f
-    private var lookAround = -9f; private var lookAroundX = 0f; private var lookAroundY = 0f
+    private var lookW = 1f; private var shakeHead = 0f
 
     // input
-    private var fingerOn = false; private var fx = .5f; private var fy = .5f; private var fingerAt = -9f
-    private var downX = 0f; private var downY = 0f; private var downAt = 0f; private var lastFingerSwipe = -9f
+    private var fingerOn = false; private var fnx = .5f; private var fny = .5f; private var fingerAt = -9f
+    private var downNx = 0f; private var downNy = 0f; private var downAt = 0f
+    private var grabPending = false
+    private var fwx = 0f; private var fwy = 0f; private var fvx = 0f; private var fvy = 0f      // the finger on his plane, and its speed
 
     // music, battery
     private var time = 0f
-    private var music = false; private var bass = 0f; private var treble = 0f; private var beatArmed = true; private var beatPulse = 0f
+    private var music = false; private var musicOff = 0f; private var bass = 0f; private var treble = 0f; private var beatArmed = true; private var beatPulse = 0f
+    private var bpmNow = 120f; private var beats = 0
     private var charging = false; private var battery = 1f
     private var demoDanceUntil = -9f; private var demoBallUntil = -9f
+    private var tiltX = 0f
 
     // the fireball
-    private var ball = 0f; private var ballFloat = 0f
-    private val ballM = FloatArray(3)                       // in model space (Blender)
-    private var ballU = 0f; private var ballV = 0f; private var ballR = 0f; private var ballVisible = false
+    private enum class Ball { NONE, HAND, FLOAT, DROP, STOLEN, LOOSE, RETURN, KICKED }
+    private var ball = Ball.NONE; private var ballK = 0f; private var ballT = 0f
+    private val bw = FloatArray(3); private val bv = FloatArray(3)            // world position / velocity (free states)
+    private val bm = FloatArray(3)                                           // model position (attached states)
+    private val retFrom = FloatArray(3)
+    private val trail = Array(10) { FloatArray(3) }; private var trailN = 0
     private var pctTex = 0; private var pctShown = -1
 
-    // world-space embers and the candle ring
-    private class Ember(var x: Float, var y: Float, var z: Float, var vy: Float, var life: Float, val s: Float, val ph: Float, val hot: Boolean)
-    private val embers = ArrayList<Ember>()
-    private val CANDLES = 7; private val RING = 1.25f
-    private val candleSeed = FloatArray(CANDLES) { Random.nextFloat() * 10f }
+    // screen decals: cracks in the glass, scorch marks; sparks
+    private class Decal(val kind: Int, val u: Float, val v: Float, val size: Float, val rot: Float, val life: Float) { var t = 0f }
+    private val decals = ArrayList<Decal>()
+    private class Spark(var u: Float, var v: Float, var vu: Float, var vv: Float, var life: Float, val max: Float, val s: Float, val hot: Boolean)
+    private val sparks = ArrayList<Spark>()
+    private var flashU = 0f; private var flashV = 0f; private var flash = 0f; private var flashR = 0f; private var flashHot = false
+    private var crackTex = 0; private var scorchTex = 0
 
     override fun onSurfaceCreated() {
-        pet.create(); cur = null; pctTex = 0; pctShown = -1
-        meta = try { JSONObject(context.assets.open("pets/reaper2.json").bufferedReader().use { it.readText() }) } catch (_: Exception) { null }
-        meta?.optJSONObject("speed")?.let { sp -> walkSpeed = sp.optDouble("Walk", .4377).toFloat(); runSpeed = sp.optDouble("Run", 1.4954).toFloat() }
+        pet.create(); cur = null; pctTex = 0; pctShown = -1; crackTex = 0; scorchTex = 0
+        meta = try { JSONObject(context.assets.open("pets/reaper3.json").bufferedReader().use { it.readText() }) } catch (_: Exception) { null }
     }
     override fun onSurfaceChanged(width: Int, height: Int) {
         w = max(1, width); h = max(1, height); val m = min(w, h).toFloat(); halfW = .5f * w / m; halfH = .5f * h / m
     }
     override fun release() {
         pet.release(); cur = null
-        if (pctTex != 0) GLES20.glDeleteTextures(1, intArrayOf(pctTex), 0)
-        pctTex = 0; pctShown = -1
+        val t = intArrayOf(pctTex, crackTex, scorchTex).filter { it != 0 }.toIntArray()
+        if (t.isNotEmpty()) GLES20.glDeleteTextures(t.size, t, 0)
+        pctTex = 0; pctShown = -1; crackTex = 0; scorchTex = 0; sprNeed = 0
     }
 
     private fun ensure() {
-        if (pet.loaded == "reaper2" && cur != null) return
-        pet.load("reaper2"); cur = null; from = null; play("Idle")
+        if (pet.loaded == "reaper3" && cur != null) return
+        pet.load("reaper3"); cur = null; from = null
+        faceStart.clear(); faceMean.clear()
+        val nb = pet.nBones
+        for ((n, c) in pet.clips) {
+            var sx = 0f; var sy = 0f
+            for (f in 0 until c.frames) { val o = f * nb * 12; val a = atan2(-c.mats[o + 1], c.mats[o + 5]); sx += sin(a); sy += cos(a); if (f == 0) faceStart[n] = a }
+            faceMean[n] = atan2(sx, sy)
+        }
+        if (st == St.ENTER) enter() else play("Alert")
     }
 
-    private fun play(n: String, r: Float = 1f, blend: Float = .3f, at: Float = 0f) {
+    private fun play(n: String, r: Float = 1f, blend: Float = .3f, at: Float = 0f, force: Boolean = false) {
         val c = pet.clips[n] ?: return
-        if (cur === c) { rate = r; return }
+        if (cur === c && !force) { rate = r; return }
         from = cur; fromT = curT; fromRate = rate; fade = if (cur != null) 0f else 1f; fadeLen = blend
         cur = c; curT = at; rate = r
     }
+    private fun restart(at: Float = 0f, blend: Float = .2f) { val c = cur ?: return; play(c.name, rate, blend, at, force = true) }
     private val clipName get() = cur?.name ?: ""
-    private fun clipDone() = cur?.let { !it.loop && curT >= it.duration - .03f } ?: true
+    private fun clipDone() = cur?.let { if (rate < 0f) curT <= 0f else !it.loop && curT >= it.duration - .02f } ?: true
+    private fun go(s: St) { st = s; stT = 0f }
 
-    // ---------------------------------------------------------------- camera maths
-    private fun setupCamera() {
-        val d = 4.3f * dolly
-        val camH = 1.75f + .25f * min(1f, abs(camV) * .5f)
-        camPos[0] = d * sin(camYaw); camPos[1] = camH; camPos[2] = d * cos(camYaw)
-        val tx = 0f; val ty = .48f; val tz = 0f
-        fwd[0] = tx - camPos[0]; fwd[1] = ty - camPos[1]; fwd[2] = tz - camPos[2]
-        norm(fwd)
-        // right = fwd x up(0,1,0)
-        right[0] = -fwd[2]; right[1] = 0f; right[2] = fwd[0]; norm(right)
-        // up = right x fwd
-        up[0] = right[1] * fwd[2] - right[2] * fwd[1]; up[1] = right[2] * fwd[0] - right[0] * fwd[2]; up[2] = right[0] * fwd[1] - right[1] * fwd[0]
-        // the reaper (1 unit tall) fills about 30 % of the screen height when he stands in the middle
-        focal = 2.64f
-        S = focal * halfH
-        shiftV = bottomInset * halfH * .9f
-    }
-    private fun norm(v: FloatArray) { val l = sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).let { if (it < 1e-6f) 1f else it }; v[0] /= l; v[1] /= l; v[2] /= l }
+    // ---------------------------------------------------------------- projection
     private val pr = FloatArray(3)
-    /** World point -> screen (u, v in the quad units of [Pet3D]) and depth. Returns false behind the camera. */
-    private fun project(x: Float, y: Float, z: Float): Boolean {
-        val dx = x - camPos[0]; val dy = y - camPos[1]; val dz = z - camPos[2]
-        val zc = dx * fwd[0] + dy * fwd[1] + dz * fwd[2]
-        if (zc < .05f) return false
-        val xc = dx * right[0] + dy * right[1] + dz * right[2]
-        val yc = dx * up[0] + dy * up[1] + dz * up[2]
-        pr[0] = xc * S / zc; pr[1] = yc * S / zc + shiftV; pr[2] = zc
+    /** World point -> screen (u, v in [Pet3D] quad units, shake included) and depth; false behind the camera. */
+    private fun proj(x: Float, y: Float, z: Float): Boolean {
+        val zc = D - z; if (zc < .05f) return false
+        pr[0] = (x - camX) * S / zc + shU; pr[1] = (y - camH) * S / zc + shiftV + shV; pr[2] = zc
         return true
     }
-    private val hit = FloatArray(2)
-    /** Screen (normalised, y down) -> where that ray meets the floor; far rays end on the far side of the stage. */
-    private fun floorAt(nx: Float, ny: Float): FloatArray {
-        val u = (nx - .5f) * 2f * halfW; val v = (.5f - ny) * 2f * halfH - shiftV
-        val rx = fwd[0] + right[0] * u / S + up[0] * v / S
-        val ry = fwd[1] + right[1] * u / S + up[1] * v / S
-        val rz = fwd[2] + right[2] * u / S + up[2] * v / S
-        if (ry > -.02f) {
-            // above the horizon: the far edge of the stage in that direction
-            val l = hypot(rx, rz).coerceAtLeast(1e-4f)
-            hit[0] = camPos[0] + rx / l * 5.5f; hit[1] = camPos[2] + rz / l * 5.5f
-        } else {
-            val t = -camPos[1] / ry
-            hit[0] = camPos[0] + rx * t; hit[1] = camPos[2] + rz * t
-        }
-        return hit
+    private val un = FloatArray(2)
+    /** Normalised screen point -> the world point on the plane at depth z. */
+    private fun unproj(nx: Float, ny: Float, z: Float): FloatArray {
+        val zc = D - z; val u = (nx - .5f) * 2f * halfW; val v = (.5f - ny) * 2f * halfH
+        un[0] = u * zc / S + camX; un[1] = (v - shiftV) * zc / S + camH; return un
     }
-    /** Keeps a spot on the stage and inside the picture the camera will settle on ([yaw]). */
-    private fun clampGoal(x: Float, z: Float, yaw: Float): FloatArray {
-        // the stage in the camera's terms: sideways (lat) and towards it (near)
-        val sx = sin(yaw); val cz = cos(yaw)
-        var near = x * sx + z * cz
-        var lat = x * cz - z * sx
-        near = near.coerceIn(-1.15f, 1.0f)
-        val depth = 4.3f - near
-        val maxLat = (halfW * .72f) * depth / (focal * halfH) * .95f
-        lat = lat.coerceIn(-maxLat, maxLat)
-        val r = hypot(near, lat); if (r > 1.15f) { near *= 1.15f / r; lat *= 1.15f / r }
-        hit[0] = near * sx + lat * cz; hit[1] = near * cz - lat * sx
-        return hit
+    private fun xLimit(z: Float) = halfW * (D - z) / S - .2f
+    private fun view() = atan2(camX - px, D - pz)
+    private fun facing() = hdg + comp
+    /** Model point (Blender, as posed) -> world, for where he stands and faces. */
+    private fun m2w(b: FloatArray, out: FloatArray) {
+        val f = facing(); val c = cos(f); val s = sin(f)
+        out[0] = px + b[0] * c - b[1] * s; out[1] = py + b[2]; out[2] = pz - b[0] * s - b[1] * c
     }
-    /** Direction (heading angle) from a floor spot to the camera. */
-    private fun toCamera(x: Float, z: Float) = atan2(camPos[0] - x, camPos[2] - z)
+    private fun w2m(wp: FloatArray, out: FloatArray) {
+        val f = facing(); val c = cos(f); val s = sin(f)
+        val dx = wp[0] - px; val dz = wp[2] - pz
+        out[0] = dx * c - dz * s; out[1] = -dx * s - dz * c; out[2] = wp[1] - py
+    }
 
     // ---------------------------------------------------------------- input
+    private var bodyU = 0f; private var bodyV0 = 0f; private var bodyV1 = 0f; private var bodyHW = 0f
+    private var ballU = 0f; private var ballV = 0f; private var ballR = 0f; private var ballOn = false
+    private fun su(nx: Float) = (nx - .5f) * 2f * halfW
+    private fun sv(ny: Float) = (.5f - ny) * 2f * halfH
     private fun onBody(nx: Float, ny: Float): Boolean {
-        if (!project(px, 0f, pz)) return false
-        val fu = pr[0]; val fv = pr[1]; val k = S / pr[2]
-        val u = (nx - .5f) * 2f * halfW; val v = (.5f - ny) * 2f * halfH
-        return abs(u - fu) < .3f * k && v > fv - .05f * k && v < fv + 1.05f * k
+        val u = su(nx); val v = sv(ny)
+        return abs(u - bodyU) < bodyHW && v > bodyV0 && v < bodyV1
     }
+    private fun onBall(nx: Float, ny: Float) = ballOn && ballK > .4f && (ball == Ball.HAND || ball == Ball.FLOAT || ball == Ball.RETURN) &&
+        hypot(su(nx) - ballU, sv(ny) - ballV) < max(ballR * 2.2f, .12f)
+
     override fun touchDown(nx: Float, ny: Float): Boolean {
-        fingerOn = true; fx = nx; fy = ny; fingerAt = time
-        downX = nx; downY = ny; downAt = time
+        fingerOn = true; fnx = nx; fny = ny; fingerAt = time; downNx = nx; downNy = ny; downAt = time; lastTouch = time
+        val f = unproj(nx, ny, pz); fwx = f[0]; fwy = f[1]; fvx = 0f; fvy = 0f
+        if (onBall(nx, ny)) { steal(); return true }
+        grabPending = onBody(nx, ny) && st != St.FLY && st != St.HIT
         return true
     }
-    override fun touchMove(nx: Float, ny: Float): Boolean { fx = nx; fy = ny; fingerAt = time; return true }
+    override fun touchMove(nx: Float, ny: Float): Boolean {
+        fnx = nx; fny = ny; fingerAt = time
+        if (grabPending && (hypot((nx - downNx) * halfW, ny - downNy) > .025f || time - downAt > .22f)) { grabPending = false; grab() }
+        return true
+    }
     override fun touchUp(): Boolean {
         fingerOn = false; fingerAt = time
-        val dx = fx - downX; val dy = fy - downY; val d = hypot(dx * halfW / max(halfW, halfH) * 2f, dy)
-        if (d > .07f && time - downAt < 1.2f) swipeTo(dx, fx, fy, d)
+        grabPending = false
+        if (st == St.HELD) { letGo(); return true }
+        if (ball == Ball.STOLEN) { fling(); return true }
         return true
-    }
-    /** A finger swipe: the camera swings with it, and he heads for the spot where the finger left the screen. */
-    private fun swipeTo(dx: Float, ux: Float, uy: Float, dist: Float) {
-        lastFingerSwipe = time
-        val turn = -dx * 2.3f
-        camGoal += if (abs(turn) < .25f) .25f * sign(turn) else turn.coerceIn(-1.4f, 1.4f)
-        if (abs(dx) < .02f) camGoal += .35f
-        // where the finger ended, on the floor as the settled camera will see it
-        val saved = camYaw; camYaw = camGoal; setupCamera()
-        val f = floorAt(ux, uy); val g = clampGoal(f[0], f[1], camGoal)
-        camYaw = saved; setupCamera()
-        moveTo(g[0], g[1], run = dist > .32f)
     }
     override fun tapAt(nx: Float, ny: Float): Boolean {
-        if (act == Act.CONJURE || act == Act.DANCE) { laughT = time; return true }
-        if (onBody(nx, ny)) { strike(); return true }
-        val f = floorAt(nx, ny); val g = clampGoal(f[0], f[1], camYaw)
-        if (hypot(g[0] - px, g[1] - pz) > .12f) moveTo(g[0], g[1], run = false) else laughT = time
+        if (st == St.HELD || ball == Ball.STOLEN) return true
+        if (onBody(nx, ny)) {
+            listener?.onBondXp(1)
+            when (st) {
+                St.IDLE, St.HOME -> { val r = Random.nextFloat(); if (r < .45f) { go(St.SLASH); play("Slash", 1.1f, .2f) } else if (r < .8f) conjure(fast = true) else { shakeHead = 1f; anger = max(anger, .6f) } }
+                St.DANCE, St.CAST -> shakeHead = 1f
+                else -> {}
+            }
+        }
         return true
     }
-    override fun longPressAt(nx: Float, ny: Float): Boolean { comeHere(); return true }
-    override fun greet() { if (act == Act.IDLE) laughT = time }
+    override fun longPressAt(nx: Float, ny: Float): Boolean {
+        if (onBody(nx, ny) || st == St.HELD) return true
+        if (st == St.IDLE || st == St.HOME || st == St.DANCE) { conjure(fast = false); castHold = 7f }
+        return true
+    }
+    override fun greet() { if (st == St.IDLE) shakeHead = .5f }
     override fun screenOn(locked: Boolean) {
-        dolly = 1.3f; dollyV = 0f
-        if (act == Act.MOVE) { act = Act.IDLE; play("Idle") }
-        hdg = toCamera(px, pz)
+        if ((st == St.IDLE || st == St.HOME) && ball == Ball.NONE && (Random.nextFloat() < .65f || time < 1f)) enter()
     }
     override fun swiped(dir: Float, fast: Boolean) {
-        // page swipes (and launchers' finger swipes) also swing the camera, unless this finger swipe was just handled
-        if (time - lastFingerSwipe < 1.5f) return
-        camGoal += -dir * (if (fast) 1.05f else .7f)
-        val a = camGoal + (Random.nextFloat() - .5f) * 1.2f
-        val r = .35f + Random.nextFloat() * .5f
-        val g = clampGoal(sin(a) * r, cos(a) * r, camGoal)
-        if (act != Act.CONJURE && act != Act.DANCE) moveTo(g[0], g[1], run = fast)
+        lastTouch = time
+        if (fast && st == St.IDLE && !music && Random.nextFloat() < .3f) runAtGlass()
     }
     override fun perform(trick: String): Boolean {
         when (trick) {
-            "fireball" -> demoBallUntil = time + 8f
-            "dance" -> demoDanceUntil = time + 14f
-            "come" -> comeHere()
-            "Slash", "Kick", "SpellCast" -> { if (act == Act.MOVE) stop(); startAction(trick) }
+            "fireball" -> { demoBallUntil = time + 10f; if (st == St.IDLE || st == St.HOME) conjure(false) }
+            "throw", "SpellCast" -> { reset(); conjure(fast = true) }
+            "kick", "Kick", "come" -> { reset(); runAtGlass() }
+            "Slash" -> { reset(); go(St.SLASH); play("Slash", 1.1f, .2f) }
+            "dance" -> demoDanceUntil = time + 16f
+            "enter" -> enter()
+            "fall" -> { reset(); py = 1.3f; vx = (Random.nextFloat() - .5f) * 1.5f; vy = 0f; peak = py; go(St.FLY); play("Fall", 0f, .15f) }
             else -> return false
         }
         return true
     }
+    private fun reset() { if (ball != Ball.NONE && ball != Ball.KICKED) ball = Ball.NONE; py = 0f; swing = 0f; swingV = 0f }
 
-    private fun comeHere() {
-        // runs up to you: the front of the stage, in the middle
-        val g = clampGoal(sin(camYaw) * .95f, cos(camYaw) * .95f, camYaw)
-        moveTo(g[0], g[1], run = true)
+    // ---------------------------------------------------------------- actions
+    private fun enter() {
+        ball = Ball.NONE; px = 0f; pz = -1.8f; py = 0f; hdg = 0f; comp = 0f; swing = 0f
+        go(St.ENTER); cur = null; play("Skip", 1.25f, 0f)
     }
-    private fun moveTo(x: Float, z: Float, run: Boolean) {
-        if (act == Act.CONJURE || act == Act.DANCE) return
-        goalX = x; goalZ = z; running = run && hypot(x - px, z - pz) > .45f
-        act = Act.MOVE; stroll = false
+    private fun moveTo(x: Float, z: Float, run: Boolean, then: St) {
+        goX = x; goZ = z; goRun = run; afterGo = then
+        // stepping back (away from you) he walks backwards, still facing you
+        goBack = !run && z < pz - .2f && abs(x - px) < abs(z - pz)
+        go(St.HOME)
     }
-    private fun stop() { act = Act.IDLE; play("Idle", 1f, .25f) }
-    private fun strike() {
-        listener?.onBondXp(1)
-        val r = Random.nextFloat()
-        if (r < .35f) startAction("Slash") else if (r < .65f) startAction("Kick") else { laughT = time; burst(10, hot = false) }
+    private fun goHome() { if (hypot(px, pz) > .04f) moveTo(0f, 0f, false, St.IDLE) else { go(St.IDLE); play("Alert", 1f, .4f) } }
+    private fun runAtGlass() {
+        kicks = 0; furious = anger > .5f
+        moveTo(px.coerceIn(-.25f, .25f), zKick, true, St.KICK)
     }
-    private fun startAction(n: String) {
-        val c = pet.clips[n] ?: return
-        act = Act.ACTION; play(n, 1f, .2f)
-        // the cast is long: only its start (the wind-up and the throw)
-        actionEnds = time + if (n == "SpellCast") 4.6f else c.duration - .05f
-        burst(8, hot = n == "SpellCast")
+    private fun conjure(fast: Boolean) {
+        castFast = fast; castHold = if (fast) .7f else 2.5f + Random.nextFloat() * 2f
+        go(St.CAST); play("Cast", if (fast) 1.5f else 1f, .3f, if (fast) .5f else 0f, force = clipName != "Cast")
+        if (ball == Ball.NONE) { ball = Ball.HAND; ballK = 0f; ballT = 0f }
+    }
+    private fun steal() {
+        ball = Ball.STOLEN; ballT = 0f; listener?.onBondXp(1)
+        bw[0] = fwx; bw[1] = fwy; bw[2] = pz + .15f
+        anger = max(anger, .7f); jumps = 0
+        if (st != St.HELD && st != St.FLY && st != St.DOWN && st != St.GETUP && st != St.HIT) { go(St.CHASE); play("Alert", 1f, .2f) }
+    }
+    private fun fling() {
+        ball = Ball.LOOSE; ballT = 0f
+        val s = hypot(fvx, fvy).coerceAtMost(7f).let { if (it < 1e-3f) 1f else it / max(1e-3f, hypot(fvx, fvy)) }
+        bv[0] = fvx * s; bv[1] = fvy * s; bv[2] = 0f
+    }
+    private fun grab() {
+        if (ball == Ball.HAND || ball == Ball.FLOAT || ball == Ball.DROP) { ball = Ball.NONE }
+        go(St.HELD); play("Jump5", 0f, .18f, .02f, force = true); listener?.onBondXp(1)
+        swing = 0f; swingV = 0f
+    }
+    private fun letGo() {
+        vx = fvx.coerceIn(-6f, 6f); vy = fvy.coerceIn(-6f, 7f); peak = py
+        go(St.FLY); play("Fall", 0f, .25f, .02f, force = true)
+        swingV += -vx * 1.2f
+    }
+    private fun knockDown(clip: String) {
+        downClip = clip; go(St.DOWN); lieT = 0f
+        if (clip == "Fall") play("Fall", 1f, .1f, .32f, force = true) else play(clip, 1.15f, .12f, .1f, force = true)
     }
 
     // ---------------------------------------------------------------- update
     override fun update(dt: Float, input: SceneInput) {
         ensure(); if (cur == null) return
-        time += dt
+        time += dt; stT += dt
         val a = input.audio
-        music = (a.source != app.pulsify.core.AudioFrame.Source.NONE && a.level > .02f) || time < demoDanceUntil
-        bass += ((if (music) max(a.bass, if (time < demoDanceUntil) .5f + .5f * sin(time * 12.6f) else 0f) else 0f) - bass) * min(1f, dt * 14f)
+        val heard = a.source != app.pulsify.core.AudioFrame.Source.NONE || time < demoDanceUntil
+        if (heard) { music = true; musicOff = 0f } else { musicOff += dt; if (musicOff > 1.5f) music = false }
+        val demo = time < demoDanceUntil
+        val beatIn = if (demo) (if (((time * 2f) % 1f) < .12f) 1f else 0f) else a.beat
+        bass += ((if (music) max(a.bass, if (demo) .5f + .5f * sin(time * 12.6f) else 0f) else 0f) - bass) * min(1f, dt * 14f)
         treble += ((if (music) a.treble else 0f) - treble) * min(1f, dt * 10f)
-        if (music && beatArmed && a.beat > .6f) { beatArmed = false; beatPulse = 1f }
-        if (a.beat < .3f) beatArmed = true
-        beatPulse = max(0f, beatPulse - dt * 3f)
+        if (music && beatArmed && beatIn > .6f) { beatArmed = false; beatPulse = 1f; beats++ }
+        if (beatIn < .3f) beatArmed = true
+        beatPulse = max(0f, beatPulse - dt * 3.2f)
+        bpmNow = if (a.bpm in 60f..200f) a.bpm else 120f
         charging = input.charging || time < demoBallUntil
         battery = input.battery
-        bpmNow = if (a.bpm in 60f..200f) a.bpm else 120f
+        tiltX += (input.tiltX.coerceIn(-1f, 1f) * .22f - tiltX) * min(1f, dt * 3f)
+        camX = tiltX
+        S = 2.64f * halfH
+        shiftV = bottomInset * halfH * .9f + .02f
 
-        // the camera: a soft spring to its goal, a drone lift while it moves, the dolly back after a wake-up
-        run {
-            val k = 14f; val d = 2f * sqrt(k)
-            camV += (k * (camGoal - camYaw) - d * camV) * dt; camYaw += camV * dt
-            val k2 = 18f; val d2 = 2f * sqrt(k2) * .9f
-            dollyV += (k2 * (1f - dolly) - d2 * dollyV) * dt; dolly += dollyV * dt
-        }
-        setupCamera()
+        // the finger on his plane, and how fast it moves
+        if (fingerOn) {
+            val f = unproj(fnx, fny, pz)
+            val k = min(1f, dt * 18f)
+            fvx += ((f[0] - fwx) / max(dt, 1e-3f) - fvx) * k; fvy += ((f[1] - fwy) / max(dt, 1e-3f) - fvy) * k
+            fwx = f[0]; fwy = f[1]
+        } else { fvx *= .8f; fvy *= .8f }
+
+        anger = max(0f, anger - dt * (if (st == St.CHASE || st == St.ANGRY) 0f else .12f))
+        shakeHead = max(0f, shakeHead - dt * 1.3f)
+        squash *= exp(-dt * 9f)
+        shake = max(0f, shake - dt * 2.2f)
+        shU = shake * .07f * sin(time * 61f); shV = shake * .06f * cos(time * 53f)
 
         behave(dt)
+        ballStep(dt)
         pose(dt)
-        particles(dt)
+        fx(dt)
     }
 
     private fun behave(dt: Float) {
-        val view = toCamera(px, pz)
-        turning = false
-        when (act) {
-            Act.MOVE -> {
-                val dx = goalX - px; val dz = goalZ - pz; val dist = hypot(dx, dz)
-                val runNow = running && dist > .3f
-                val clipSpeed = if (runNow) runSpeed else walkSpeed
-                val want = atan2(dx, dz); val diff = wrap(want - hdg)
-                hdg += diff * min(1f, dt * (if (runNow) 9f else 6f))
-                // feet don't slide: he only moves as fast as the steps carry him, and slows into the stop
-                val align = max(0f, cos(diff)).let { it * it }
-                val ease = min(1f, dist / (if (runNow) .5f else .22f)).coerceAtLeast(.35f)
-                moveSpeed += (clipSpeed * align * ease - moveSpeed) * min(1f, dt * 6f)
-                val step = min(dist, moveSpeed * dt)
-                if (dist > 1e-4f) { px += dx / dist * step; pz += dz / dist * step }
-                play(if (runNow) "Run" else "Walk", (moveSpeed / clipSpeed).coerceIn(.45f, 1.15f), .22f)
-                if (dist < .04f) { moveSpeed = 0f; act = Act.IDLE; play("Idle", 1f, .3f); nextLife = 5f + Random.nextFloat() * 5f }
+        val view = view()
+        when (st) {
+            St.ENTER -> {
+                // skips in out of the darkness, straight towards you, to the middle
+                hdg = view
+                val sp = .31f * rate
+                pz = min(0f, pz + sp * dt)
+                dim = ((-.5f - pz) / 1.3f).coerceIn(0f, 1f) * .92f
+                if (clipDone()) restart(.05f, .15f)
+                if (pz >= 0f) { dim = 0f; go(St.IDLE); play("Alert", 1f, .45f); shakeHead = .5f; nextLife = 6f + Random.nextFloat() * 4f }
             }
-            Act.ACTION -> {
-                faceView(view, dt, 2f)
-                if (time > actionEnds || clipDone()) { act = Act.IDLE; play("Idle", 1f, .35f) }
-            }
-            Act.CONJURE -> {
-                faceView(view, dt, 3f)
-                if (!charging) { act = Act.IDLE; play("Idle", 1f, .5f) }
-                else if (music) startDance()
-                else {
-                    // the conjuring pose (from the spell, hands round the fire), breathing a little
-                    if (clipName != "SpellCast") play("SpellCast", 0f, .6f, at = 5.5f)
-                    rate = 0f; curT = 5.45f + .12f * sin(time * 1.3f)
-                }
-            }
-            Act.DANCE -> {
-                faceView(view, dt, 1.5f)
-                if (!music) { act = if (charging) Act.CONJURE else Act.IDLE; if (act == Act.IDLE) play("Idle", 1f, .5f) }
-                else {
-                    val want = (bpmNow / 120f).coerceIn(.8f, 1.3f)
-                    if (!clipName.startsWith("Dance") || clipDone() || time - danceAt > 20f) {
-                        danceIdx = (danceIdx + 1 + Random.nextInt(dances.size - 1)) % dances.size; danceAt = time
-                        play(dances[danceIdx], want, .45f)
-                    }
-                    rate += (want - rate) * min(1f, dt * 2f)
-                }
-            }
-            Act.IDLE -> {
+            St.IDLE -> {
+                hdg += wrap(view - hdg) * min(1f, dt * 4f)
+                if (clipName != "Alert") play("Alert", 1f, .4f)
+                if (clipDone()) restart(0f, .5f)
+                if (hypot(px, pz) > .06f) { goHome(); return }
                 if (music) { startDance(); return }
-                if (charging) { act = Act.CONJURE; burst(16, hot = true); return }
-                // stay in the picture after the camera moved
-                val g = clampGoal(px, pz, camYaw)
-                if (abs(camV) < .05f && hypot(g[0] - px, g[1] - pz) > .08f) { moveTo(g[0], g[1], false); return }
-                val diff = wrap(view - hdg)
-                if (abs(diff) > .55f || (clipName == "Walk" && abs(diff) > .08f)) {
-                    // a few steps on the spot to turn round to you
-                    turning = true
-                    hdg += sign(diff) * min(abs(diff), dt * 3.2f)
-                    play("Walk", .75f, .25f)
-                } else {
-                    hdg += diff * min(1f, dt * 2f)
-                    if (clipName != "Idle") play("Idle", 1f, .3f)
-                    nextLife -= dt
-                    if (nextLife <= 0f && !fingerOn) {
-                        nextLife = 7f + Random.nextFloat() * 6f
-                        if (Random.nextFloat() < .45f) {
-                            // a little stroll, then back to facing you
-                            val ang = Random.nextFloat() * 6.283f; val r = .2f + Random.nextFloat() * .55f
-                            val s = clampGoal(px + sin(ang) * r, pz + cos(ang) * r, camYaw)
-                            moveTo(s[0], s[1], false); stroll = true
-                        } else {
-                            lookAround = time; lookAroundX = (Random.nextFloat() - .5f) * 2.2f; lookAroundY = (Random.nextFloat() - .3f) * .5f
-                        }
+                if (charging && (ball == Ball.NONE || ball == Ball.HAND)) { conjure(false); return }
+                if (anger > .6f && ball == Ball.NONE) { anger = .9f; go(St.ANGRY); return }
+                nextLife -= dt
+                if (time - lastTouch > 45f && nextLife > 3f) nextLife = 3f        // bored: comes to get your attention
+                if (nextLife <= 0f && !fingerOn) {
+                    nextLife = 9f + Random.nextFloat() * 8f
+                    val r = Random.nextFloat()
+                    when {
+                        r < .32f || time - lastTouch > 45f -> { lastTouch = time; runAtGlass() }
+                        r < .66f -> conjure(fast = false)
+                        r < .82f -> { go(St.SLASH); play("Slash", 1f, .25f) }
+                        else -> shakeHead = .8f
                     }
                 }
+            }
+            St.HOME -> {
+                val dx = goX - px; val dz = goZ - pz; val dist = hypot(dx, dz)
+                val clipSp = if (goRun) .97f else .43f
+                if (goBack) {
+                    hdg += wrap(view - hdg) * min(1f, dt * 6f)
+                    goSpeed += (clipSp * .9f * min(1f, dist / .2f + .3f) - goSpeed) * min(1f, dt * 5f)
+                    play("Walk", -(goSpeed / clipSp).coerceIn(.5f, 1.1f), .25f, .5f)
+                } else {
+                    val want = atan2(dx, dz); val diff = wrap(want - hdg)
+                    hdg += diff * min(1f, dt * (if (goRun) 10f else 6f))
+                    val align = max(0f, cos(diff)).let { it * it }
+                    goSpeed += (clipSp * (if (goRun) 1.1f else 1f) * align * min(1f, dist / (if (goRun) .35f else .2f) + .35f) - goSpeed) * min(1f, dt * 6f)
+                    play(if (goRun) "Run" else "Walk", (goSpeed / clipSp).coerceIn(.5f, 1.2f), .22f)
+                }
+                val step = min(dist, goSpeed * dt)
+                if (dist > 1e-4f) { px += dx / dist * step; pz += dz / dist * step }
+                if (music && !goRun && afterGo == St.IDLE && dist < .5f) { startDance(); return }
+                if (dist < .03f) {
+                    goSpeed = 0f
+                    when (afterGo) {
+                        St.KICK -> { go(St.KICK); cracked = false; play("KickScreen", if (furious) 1.15f else 1f, .15f) }
+                        St.CHASE -> { go(St.CHASE); play("Alert", 1f, .2f) }
+                        else -> { go(St.IDLE); play("Alert", 1f, .35f) }
+                    }
+                }
+            }
+            St.KICK -> {
+                hdg += wrap(view - hdg) * min(1f, dt * 8f)
+                if (!cracked && curT > .64f) { cracked = true; crackAtFoot() }
+                if (clipDone()) {
+                    kicks++
+                    if (kicks < (if (furious) 3 else 2) && (furious || Random.nextFloat() < .5f)) { cracked = false; restart(.25f, .12f) }
+                    else { anger *= .4f; if (ball == Ball.STOLEN) moveTo(0f, 0f, false, St.CHASE) else goHome() }
+                }
+            }
+            St.CAST -> {
+                faceCam(view, dt)
+                if (ball == Ball.NONE || ball == Ball.STOLEN) { if (ball == Ball.NONE) goHome(); return }
+                if (curT > 10.4f) restart(1.2f, .5f)
+                if (charging) {
+                    if (music && ballK > .9f) startDance()
+                } else if (ballK > .95f && stT > castHold + (if (castFast) .4f else 1.6f)) {
+                    go(St.KICKBALL); play("KickBall", if (anger > .5f) 1.2f else 1f, .25f); ball = Ball.DROP; ballT = 0f
+                    for (i in 0 until 3) retFrom[i] = bm[i]
+                }
+            }
+            St.KICKBALL -> {
+                hdg += wrap(view - hdg) * min(1f, dt * 6f)
+                if (ball == Ball.DROP && curT > .66f) kickBallAtGlass()
+                if (clipDone()) { anger *= .3f; go(St.IDLE); play("Alert", 1f, .4f) }
+            }
+            St.SLASH -> { hdg += wrap(view - hdg) * min(1f, dt * 2f); if (clipDone()) { go(St.IDLE); play("Alert", 1f, .4f) } }
+            St.DANCE -> {
+                faceCam(view, dt)
+                if (!music) { go(St.IDLE); play("Alert", 1f, .5f); return }
+                val want = (bpmNow / 120f).coerceIn(.8f, 1.3f)
+                if (!clipName.startsWith("Dance") || time - danceAt > 16f) {
+                    danceIdx = (danceIdx + 1) % dances.size; danceAt = time
+                    play(dances[danceIdx], want, .5f)
+                }
+                rate += (want - rate) * min(1f, dt * 2f)
+                if (charging && ball == Ball.NONE) { ball = Ball.FLOAT; ballK = 0f }
+                if (ball == Ball.HAND) ball = Ball.FLOAT
+            }
+            St.HELD -> {
+                // dangles from your finger: a pendulum driven by how your finger moves
+                val acc = fvx
+                swingV += (-9f * sin(swing) - 1.6f * swingV - acc * 2.2f * cos(swing) * dt * 60f / 60f) * dt
+                swingV -= (acc - prevFvx) * .9f; prevFvx = acc
+                swing = (swing + swingV * dt).coerceIn(-1.3f, 1.3f)
+                hdg += wrap(view - hdg) * min(1f, dt * 5f)
+                // a little struggle
+                curT = .02f + .04f * (.5f + .5f * sin(time * 9f))
+                anger = min(1f, anger + dt * .25f)
+            }
+            St.FLY -> {
+                vy -= 7.5f * dt; px += vx * dt; py += vy * dt; peak = max(peak, py)
+                val lim = xLimit(pz)
+                if (px < -lim) { px = -lim; vx = abs(vx) * .5f; shake = max(shake, .25f) }
+                if (px > lim) { px = lim; vx = -abs(vx) * .5f; shake = max(shake, .25f) }
+                if (py > 2.2f) { py = 2.2f; vy = -abs(vy) * .3f }
+                swing += swingV * dt; swingV *= exp(-dt * .8f)
+                curT = .03f * sin(time * 10f).let { it * it }
+                hdg += wrap(view - hdg) * min(1f, dt * 3f)
+                if (py <= 0f && vy < 0f) {
+                    val impact = -vy; py = 0f
+                    if (impact > 2.2f || peak > .45f) {
+                        shake = max(shake, min(.7f, impact * .12f)); vx *= .25f
+                        knockDown("Fall"); anger = 1f; furious = true
+                    } else { vy = 0f; vx = 0f; squash = .18f; go(St.IDLE); play("Alert", 1f, .2f); anger = max(anger, .4f) }
+                }
+            }
+            St.DOWN -> {
+                swing += (0f - swing) * min(1f, dt * 14f); swingV = 0f
+                px += vx * dt; vx *= exp(-dt * 6f)
+                px = px.coerceIn(-xLimit(pz), xLimit(pz))
+                if (clipDone()) { lieT += dt; if (lieT > 1.1f) { go(St.GETUP); val c = cur!!; curT = c.duration; rate = -1.35f } }
+            }
+            St.GETUP -> {
+                // the fall played backwards: he gets up off his back
+                val endT = if (downClip == "Fall") .36f else .15f
+                if (curT <= endT) { go(St.ANGRY); play("Alert", 1f, .35f) }
+            }
+            St.ANGRY -> {
+                faceCam(view, dt); anger = 1f
+                if (stT < .1f) shakeHead = 1f
+                if (stT > 1.1f) {
+                    furious = true
+                    if (ball == Ball.STOLEN) { go(St.CHASE); return }
+                    if (Random.nextFloat() < .55f) conjure(fast = true) else runAtGlass()
+                }
+            }
+            St.CHASE -> {
+                if (ball != Ball.STOLEN && ball != Ball.LOOSE) { if (ball == Ball.HAND && !charging) conjure(true) else goHome(); return }
+                // goes under the fireball and jumps for it
+                val dx = bw[0] - px; val want = if (abs(dx) > .05f) atan2(dx, .25f) else view
+                hdg += wrap(want - hdg) * min(1f, dt * 8f)
+                if (ball == Ball.LOOSE) { if (clipName != "Alert") play("Alert", 1f, .2f); return }
+                val lim = xLimit(pz)
+                if (abs(dx) > .2f) {
+                    val sp = if (abs(dx) > .6f) 1.0f else .45f
+                    play(if (sp > .6f) "Run" else "Walk", 1.05f, .2f)
+                    px = (px + sign(dx) * min(abs(dx), sp * dt)).coerceIn(-lim, lim)
+                } else {
+                    if (clipName != "Alert") play("Alert", 1f, .2f)
+                    if (stT > .35f) {
+                        if (jumps >= 3) { jumps = 0; runAtGlass(); return }
+                        startJump()
+                    }
+                }
+            }
+            St.JUMP -> {
+                val dx = bw[0] - px
+                hdg += wrap((if (abs(dx) > .05f) atan2(dx, .5f) else view) - hdg) * min(1f, dt * 6f)
+                when (jumpPhase) {
+                    0 -> { squash = .14f * min(1f, stT / .12f); if (stT > .16f) { jumpPhase = 1; vy = sqrt(2f * 7.5f * jumpApex); play("Jump5", 0f, .1f, .02f); squash = -.08f } }
+                    1 -> {
+                        vy -= 7.5f * dt; py += vy * dt
+                        px += dx.coerceIn(-.6f, .6f) * dt * 1.5f
+                        if (gotBall.not() && ball == Ball.STOLEN && hypot(bw[0] - px, bw[1] - (py + .62f)) < .2f) {
+                            // caught it out of your hand
+                            gotBall = true; ball = Ball.HAND; ballK = 1f; fingerOn = fingerOn
+                        }
+                        if (py <= 0f && vy < 0f) { py = 0f; vy = 0f; squash = .16f; jumpPhase = 2; stT = 0f; play("Alert", 1f, .15f) }
+                    }
+                    else -> if (stT > .25f) {
+                        jumps++
+                        if (gotBall) { gotBall = false; anger = 1f; conjure(fast = true) } else { go(St.CHASE); if (jumps >= 3) shakeHead = 1f }
+                    }
+                }
+            }
+            St.HIT -> {}
+        }
+    }
+    private var prevFvx = 0f
+    private fun startDance() { go(St.DANCE); danceAt = time; danceIdx = Random.nextInt(dances.size); play(dances[danceIdx], (bpmNow / 120f).coerceIn(.8f, 1.3f), .45f) }
+    private fun faceCam(view: Float, dt: Float) { hdg += wrap(view - hdg) * min(1f, dt * 4f) }
+    private fun startJump() {
+        go(St.JUMP); jumpPhase = 0; gotBall = false
+        // he reaches about .62 above his feet with his hands up: a low fireball he can catch, a high one he misses
+        val need = bw[1] - .62f
+        jumpApex = if (need < .5f) max(.12f, need + .05f) else min(.45f, need - .18f)
+    }
+
+    // ---------------------------------------------------------------- the fireball
+    private fun ballStep(dt: Float) {
+        ballT += dt
+        when (ball) {
+            Ball.NONE -> ballK = 0f
+            Ball.HAND, Ball.FLOAT -> {
+                ballK = min(1f, ballK + dt / (if (castFast) .7f else 1.6f))
+                if (!charging && st != St.CAST && st != St.DANCE && st != St.KICKBALL && st != St.JUMP && st != St.CHASE && st != St.ANGRY) { ball = Ball.NONE }
+                if (ball == Ball.FLOAT && !music && st != St.DANCE) ball = Ball.HAND
+                if (ball == Ball.FLOAT && !charging && st == St.DANCE) ball = Ball.NONE
+            }
+            Ball.DROP -> {}
+            Ball.STOLEN -> {
+                // follows your finger, a little behind
+                val k = min(1f, dt * 16f)
+                bw[0] += (fwx - bw[0]) * k; bw[1] += (fwy - bw[1]) * k; bw[2] = pz + .15f
+            }
+            Ball.LOOSE -> {
+                for (i in 0 until 3) bw[i] += bv[i] * dt
+                val damp = exp(-dt * 1.6f); bv[0] *= damp; bv[1] *= damp
+                val lim = xLimit(pz) + .25f
+                if (abs(bw[0]) > lim) { bw[0] = sign(bw[0]) * lim; bv[0] = -bv[0] * .6f }
+                if (bw[1] < .1f) { bw[1] = .1f; bv[1] = abs(bv[1]) * .5f }
+                if (bw[1] > 2.4f) { bw[1] = 2.4f; bv[1] = -abs(bv[1]) * .5f }
+                // flung at him: down he goes
+                val sp = hypot(bv[0], bv[1])
+                if (sp > 1.2f && st != St.DOWN && st != St.GETUP && st != St.HIT && hypot(bw[0] - px, bw[1] - (py + .45f)) < .3f) {
+                    burstAt(bw[0], bw[1], bw[2], 22); shake = max(shake, .35f)
+                    ball = Ball.NONE; vx = sign(bv[0]) * .6f
+                    knockDown("ShotFall"); anger = 1f
+                    listener?.onBondXp(2)
+                } else if (ballT > .8f || sp < .35f) {
+                    ball = Ball.RETURN; ballT = 0f; for (i in 0 until 3) retFrom[i] = bw[i]
+                }
+            }
+            Ball.RETURN -> {
+                // floats back into his hands
+                if (st == St.HELD || st == St.FLY || st == St.DOWN || st == St.GETUP) { ball = Ball.NONE; return }
+                if (ballT > .55f) { ball = Ball.HAND; ballK = 1f; if (!charging) { anger = 1f; conjure(fast = true) } else conjure(false) }
+            }
+            Ball.KICKED -> {
+                for (i in 0 until 3) bw[i] += bv[i] * dt
+                for (i in trail.size - 1 downTo 1) { trail[i][0] = trail[i - 1][0]; trail[i][1] = trail[i - 1][1]; trail[i][2] = trail[i - 1][2] }
+                trail[0][0] = bw[0]; trail[0][1] = bw[1]; trail[0][2] = bw[2]; trailN = min(trail.size, trailN + 1)
+                if (D - bw[2] < .42f) splat()
             }
         }
     }
-    private var bpmNow = 120f
-    private fun startDance() {
-        act = Act.DANCE; danceAt = time
-        danceIdx = Random.nextInt(dances.size)
-        play(dances[danceIdx], 1f, .45f)
+    private fun kickBallAtGlass() {
+        // the ball sits on the floor at his right foot; it is kicked straight at the glass
+        val tmp = FloatArray(3); m2w(bm, tmp)
+        for (i in 0 until 3) bw[i] = tmp[i]
+        val tx = camX + (Random.nextFloat() - .5f) * .5f; val ty = camH + (Random.nextFloat() - .3f) * .35f; val tz = D - .3f
+        val tt = .55f
+        bv[0] = (tx - bw[0]) / tt; bv[1] = (ty - bw[1]) / tt; bv[2] = (tz - bw[2]) / tt
+        ball = Ball.KICKED; ballT = 0f; trailN = 0; ballK = 1f
+        burstAt(bw[0], bw[1], bw[2], 10)
+        listener?.onBondXp(1)
     }
-    private fun faceView(view: Float, dt: Float, speed: Float) { hdg += wrap(view - hdg) * min(1f, dt * speed) }
+    private fun splat() {
+        proj(bw[0], bw[1], bw[2])
+        val u = pr[0] - shU; val v = pr[1] - shV
+        decals += Decal(1, u, v, .55f + Random.nextFloat() * .15f, Random.nextFloat() * 6.28f, 7f)
+        flashU = u; flashV = v; flash = 1f; flashR = 1.1f; flashHot = true
+        repeat(28) { val a = Random.nextFloat() * 6.283f; val s = .8f + Random.nextFloat() * 2.2f
+            sparks += Spark(u, v, cos(a) * s, sin(a) * s, 0f, .5f + Random.nextFloat() * .7f, .02f + Random.nextFloat() * .03f, true) }
+        shake = max(shake, .9f)
+        ball = Ball.NONE; trailN = 0
+        trimDecals()
+    }
+    private fun crackAtFoot() {
+        val m = meta ?: return
+        val foot = piv3(pet.pose, m.optInt("footRBone"), vec(m, "footRPivot"))
+        val wp = FloatArray(3); m2w(foot, wp)
+        proj(wp[0], wp[1] + .04f, wp[2] + .2f)
+        val u = pr[0] - shU; val v = pr[1] - shV
+        decals += Decal(0, u, v, .5f + Random.nextFloat() * .25f, Random.nextFloat() * 6.28f, 8f)
+        flashU = u; flashV = v; flash = 1f; flashR = .7f; flashHot = false
+        repeat(14) { val a = Random.nextFloat() * 6.283f; val s = .6f + Random.nextFloat() * 1.6f
+            sparks += Spark(u, v, cos(a) * s, sin(a) * s, 0f, .3f + Random.nextFloat() * .4f, .012f + Random.nextFloat() * .015f, false) }
+        shake = max(shake, if (furious) 1f else .75f)
+        trimDecals()
+    }
+    private fun trimDecals() { while (decals.size > 5) decals.removeAt(0) }
+    private fun burstAt(x: Float, y: Float, z: Float, n: Int) {
+        if (!proj(x, y, z)) return
+        val u = pr[0] - shU; val v = pr[1] - shV; val k = S / pr[2]
+        repeat(n) { val a = Random.nextFloat() * 6.283f; val s = (.4f + Random.nextFloat() * 1.2f) * k * .5f
+            sparks += Spark(u, v, cos(a) * s, sin(a) * s + .3f * k, 0f, .35f + Random.nextFloat() * .4f, (.012f + Random.nextFloat() * .012f) * k, true) }
+    }
+    private fun fx(dt: Float) {
+        val it = sparks.iterator()
+        while (it.hasNext()) { val s = it.next(); s.life += dt; s.u += s.vu * dt; s.v += s.vv * dt; s.vv -= 2.2f * dt; s.vu *= exp(-dt * 2f); if (s.life > s.max) it.remove() }
+        if (sparks.size > 120) sparks.subList(0, sparks.size - 120).clear()
+        val di = decals.iterator()
+        while (di.hasNext()) { val d = di.next(); d.t += dt; if (d.t > d.life) di.remove() }
+        flash = max(0f, flash - dt * 3f)
+    }
 
     // ---------------------------------------------------------------- pose
+    private val eyeRest = arrayOf(floatArrayOf(-.095f, -.15f, .785f), floatArrayOf(.095f, -.15f, .785f))
+    private val eyeM = Array(2) { FloatArray(3) }; private var eyeVis = 0f
+    private val handMid = FloatArray(3)
+
     private fun pose(dt: Float) {
         val P = pet; val n = P.nBones * 12; val c = cur ?: return
         curT += dt * rate
-        if (c.loop) curT %= max(.01f, c.duration)
-        P.sample(c, if (c.loop) curT else min(curT, c.duration), matA, ctl)
+        if (c.loop) { curT %= max(.01f, c.duration); if (curT < 0f) curT += c.duration } else curT = curT.coerceIn(0f, c.duration)
+        P.sample(c, curT, matA, ctl)
         val f = from
         if (f != null && fade < 1f) {
-            fade = min(1f, fade + dt / fadeLen); fromT += dt * fromRate
-            P.sample(f, if (f.loop) fromT % f.duration else min(fromT, f.duration), matB, ctlB)
+            fade = min(1f, fade + dt / max(.01f, fadeLen)); fromT += dt * fromRate
+            P.sample(f, if (f.loop) ((fromT % f.duration) + f.duration) % f.duration else fromT.coerceIn(0f, f.duration), matB, ctlB)
             val k = fade * fade * (3 - 2 * fade); for (i in 0 until n) P.pose[i] = matB[i] + (matA[i] - matB[i]) * k
         } else System.arraycopy(matA, 0, P.pose, 0, n)
         val M = P.pose
+        val m = meta ?: return
 
-        // Mixamo clips turn the whole body (the slash faces away, the spell side-on): turn him back so he keeps
-        // facing where he means to; the dances keep their spins and only drift back
-        val raw = hipsFacing(M)
-        val dancing = clipName.startsWith("Dance")
+        // keep him facing you: Mixamo turns the body in some clips (the spell is side-on); dances drift back slowly
+        val raw = atan2(-M[1], M[5])
+        val name = clipName
         danceFacing += wrap(raw - danceFacing) * min(1f, dt / 1.4f)
-        val want = if (dancing) -danceFacing else if (clipName == "Walk" || clipName == "Run" || clipName == "Idle") 0f else -raw
-        comp += wrap(want - comp) * min(1f, dt * 10f)
+        val want = when (name) {
+            "Alert", "Cast", "Sneak" -> -(faceMean[name] ?: 0f)
+            "Jump5" -> -(faceStart[name] ?: 0f)
+            "DanceHipHop", "DanceCardio" -> -danceFacing
+            else -> 0f
+        }
+        comp += wrap(want - comp) * min(1f, dt * 8f)
 
-        val m = meta
-        val view = toCamera(px, pz)
-        if (m != null) {
-            // where he looks: your finger, else the camera (you); walking he looks where he goes
-            var ly: Float; var lp: Float
-            val fingerRecent = fingerOn || time - fingerAt < 1.6f
-            if (fingerRecent) {
-                val t = lookTarget(fx, fy)
-                ly = wrap(t[0] - (hdg)); lp = t[1]
-            } else if (act == Act.MOVE) {
-                ly = wrap(atan2(goalX - px, goalZ - pz) - hdg) * .5f; lp = .15f
-            } else if (time - lookAround < 2.6f) {
-                ly = lookAroundX; lp = lookAroundY
-            } else {
-                ly = wrap(view - hdg); lp = -cameraElevation()
+        // lifted clips (hanging, flying) keep their hips at standing height: the scene moves him instead
+        liftOut = name == "Jump5" || (name == "Fall" && st == St.FLY)
+        val hips = piv3(M, m.optInt("hipsBone"), vec(m, "hipsPivot"))
+        val l = if (liftOut) max(0f, hips[2] - .305f) else 0f
+        lift += (l - lift) * min(1f, dt * 20f)
+        if (lift > 1e-4f) for (b in 0 until P.nBones) M[b * 12 + 11] -= lift
+
+        // the head: always on you (or on your finger / the stolen fireball)
+        val hb = m.optInt("headBone"); val ho = hb * 12
+        val hf = atan2(-M[ho + 1], M[ho + 5])
+        var tx = camX; var ty = camH + .05f; var tz = D
+        val lookFinger = fingerOn && st != St.HELD || time - fingerAt < 1.2f && st != St.HELD && st != St.FLY
+        if (ball == Ball.STOLEN || ball == Ball.LOOSE || ball == Ball.RETURN || (ball == Ball.KICKED && ballT < .25f)) { tx = bw[0]; ty = bw[1]; tz = bw[2] }
+        else if (lookFinger && st != St.DANCE) { val fp = unproj(fnx, fny, pz + 1.2f); tx = fp[0]; ty = fp[1]; tz = pz + 1.2f }
+        val ly = wrap(atan2(tx - px, tz - pz) - (facing() + hf)).coerceIn(-1.25f, 1.25f)
+        val headY = py + .58f
+        val lp = (-atan2(ty - headY, max(.2f, hypot(tx - px, tz - pz)))).coerceIn(-.6f, .5f)
+        val lw = when (st) { St.DOWN, St.GETUP, St.HIT, St.FLY -> 0f; St.SLASH -> .3f; St.DANCE -> .75f; else -> 1f }
+        lookW += (lw - lookW) * min(1f, dt * 6f)
+        run {
+            val k = 70f; val d = 2f * sqrt(k)
+            headYawV += (k * (ly - headYaw) - d * headYawV) * dt; headYaw += headYawV * dt
+            headPitchV += (k * (lp - headPitch) - d * headPitchV) * dt; headPitch += headPitchV * dt
+        }
+        val nod = if (st == St.DANCE) .22f * beatPulse * beatPulse else 0f
+        val no = if (shakeHead > 0f) .32f * sin(time * 24f) * shakeHead else 0f
+        rotWorldZ(M, ints(m, "neck"), m.optInt("neckBone"), vec(m, "neckPivot"), headYaw * .4f * lookW)
+        rotWorldZ(M, ints(m, "head"), hb, vec(m, "headPivot"), headYaw * .6f * lookW + no)
+        rotLocal(M, ints(m, "neck"), m.optInt("neckBone"), vec(m, "neckPivot"), 1f, 0f, 0f, headPitch * .35f * lookW)
+        rotLocal(M, ints(m, "head"), hb, vec(m, "headPivot"), 1f, 0f, 0f, headPitch * .65f * lookW + nod)
+
+        // where the eyes, the hands and the right foot are now
+        for (i in 0..1) { val e = piv3(M, hb, eyeRest[i]); eyeM[i][0] = e[0]; eyeM[i][1] = e[1]; eyeM[i][2] = e[2] }
+        val hfAfter = atan2(-M[ho + 1], M[ho + 5])
+        eyeVis = (cos(facing() + hfAfter - view()) * 2.2f - .3f).coerceIn(0f, 1f) * (if (M[ho + 10] < .3f) 0f else 1f)
+        val hl = piv3(M, m.optInt("handLBone"), vec(m, "handLPivot")); val a0 = hl[0]; val a1 = hl[1]; val a2 = hl[2]
+        val hr = piv3(M, m.optInt("handRBone"), vec(m, "handRPivot"))
+        handMid[0] = (a0 + hr[0]) * .5f; handMid[1] = (a1 + hr[1]) * .5f; handMid[2] = (a2 + hr[2]) * .5f
+        when (ball) {
+            Ball.HAND -> { bm[0] = handMid[0]; bm[1] = handMid[1] - .1f; bm[2] = handMid[2] + .04f }
+            Ball.FLOAT -> { val hd = piv3(M, hb, vec(m, "headPivot")); bm[0] = hd[0]; bm[1] = hd[1]; bm[2] = hd[2] + .52f + .03f * sin(time * 2.4f) + .06f * beatPulse }
+            Ball.DROP -> {
+                // falls from his hands to the floor in front of his right foot, a small bounce, then the kick
+                val k = (curT / .42f).coerceIn(0f, 1f)
+                val gx = -.1f; val gy = -.26f; val gz = .09f
+                val bounce = if (k >= 1f) .05f * abs(sin((curT - .42f) * 9f)) * exp(-(curT - .42f) * 5f) else 0f
+                bm[0] = retFrom[0] + (gx - retFrom[0]) * k; bm[1] = retFrom[1] + (gy - retFrom[1]) * k
+                bm[2] = retFrom[2] + (gz - retFrom[2]) * (k * k) + bounce
             }
-            if (act == Act.DANCE) { ly *= .3f; lp *= .3f }
-            ly = ly.coerceIn(-1.15f, 1.15f); lp = lp.coerceIn(-.55f, .45f)
-            run {
-                val k = 60f; val d = 2f * sqrt(k)
-                headYawV += (k * (ly - headYaw) - d * headYawV) * dt; headYaw += headYawV * dt
-                headPitchV += (k * (lp - headPitch) - d * headPitchV) * dt; headPitch += headPitchV * dt
-            }
-            // jaw: shut unless he laughs, strikes, runs or sings along
-            val lt = time - laughT
-            val open = when {
-                lt < 1.3f -> .25f + .55f * abs(sin(lt * 15f)) * (1f - lt / 1.3f)
-                act == Act.ACTION && (clipName == "Slash" || clipName == "Kick") -> .55f
-                act == Act.ACTION -> .35f
-                act == Act.DANCE -> (bass * .8f).coerceIn(0f, .7f)
-                act == Act.MOVE && running -> .3f
-                act == Act.CONJURE -> .12f + .06f * sin(time * 2f)
-                else -> 0f
-            }
-            jaw += (open - jaw) * min(1f, dt * 16f)
-            if (m.has("jaw")) rotLocal(M, ints(m, "jaw"), m.optInt("jawBone"), vec(m, "jawPivot"), 1f, 0f, 0f, -.44f * (1f - jaw))
-            // head: yaw about the vertical (neck 40 %, head 60 %), pitch about the head's own sideways axis
-            rotWorldZ(M, ints(m, "neck"), m.optInt("neckBone"), vec(m, "neckPivot"), headYaw * .4f)
-            rotWorldZ(M, ints(m, "head"), m.optInt("headBone"), vec(m, "headPivot"), headYaw * .6f)
-            rotLocal(M, ints(m, "neck"), m.optInt("neckBone"), vec(m, "neckPivot"), 1f, 0f, 0f, headPitch * .35f)
-            rotLocal(M, ints(m, "head"), m.optInt("headBone"), vec(m, "headPivot"), 1f, 0f, 0f, headPitch * .65f)
-            if (lt < 1.3f) rotLocal(M, ints(m, "head"), m.optInt("headBone"), vec(m, "headPivot"), 0f, 1f, 0f, .18f * sin(lt * 9f) * (1f - lt / 1.3f))
+            else -> {}
         }
-
-        // eyes: the irises follow what the head can't, a blink now and then
-        nextBlink -= dt; if (nextBlink < 0) { blinkT = 1f; nextBlink = 2f + Random.nextFloat() * 3.5f; if (Random.nextFloat() < .2f) nextBlink = .25f }
-        blinkT = max(0f, blinkT - dt * 7f)
-        val bl = max(ctl[0], sin(blinkT * PI.toFloat()))
-        val ex = (headYaw * .45f).coerceIn(-.55f, .55f); val ey = (-headPitch * .7f + .1f).coerceIn(-.5f, .5f)
-        P.eyeL[0] = bl; P.eyeL[1] = ex; P.eyeL[2] = ey; P.eyeL[3] = ctl[8] - .15f
-        P.eyeR[0] = max(ctl[1], bl); P.eyeR[1] = ex; P.eyeR[2] = ey; P.eyeR[3] = ctl[8] - .15f
-        P.mouthOpen = 1f; P.mood[0] = 0f; P.mood[1] = 1f + .25f * beatPulse
-        P.lean = 0f; P.pivot = 0f; P.bend[0] = 0f; P.bend[1] = 0f; P.bend[2] = 0f; P.bend[3] = -1f; P.squash = ctl[11]
-        P.glow = .7f + .3f * sin(time * 2.1f) + 1.4f * bass + .8f * ball
-
-        // the fireball: grows between his hands while charging; floats over his head while he dances or walks
-        val wantBall = if (charging && (act == Act.CONJURE || act == Act.DANCE || act == Act.MOVE)) 1f else 0f
-        ball += (wantBall - ball) * min(1f, dt * (if (wantBall > ball) 1.6f else 4f))
-        if (wantBall < .5f && ball in .05f..0.6f && Random.nextFloat() < dt * 30f) burst(1, hot = true)
-        val floatWant = if (act == Act.CONJURE && clipName == "SpellCast") 0f else 1f
-        ballFloat += (floatWant - ballFloat) * min(1f, dt * 3f)
-        if (m != null && m.has("handL") && m.has("handR")) {
-            val hl = piv3(M, m.optInt("handL"), vec(m, "handLPivot")); val hlx = hl[0]; val hly = hl[1]; val hlz = hl[2]
-            val hr = piv3(M, m.optInt("handR"), vec(m, "handRPivot"))
-            val hx = (hlx + hr[0]) * .5f; val hy = (hly + hr[1]) * .5f - .07f; val hz = (hlz + hr[2]) * .5f + .03f
-            val hd = piv3(M, m.optInt("headBone"), vec(m, "headPivot"))
-            val ox = hd[0]; val oy = hd[1]; val oz = hd[2] + .5f + .03f * sin(time * 2.4f) + .05f * beatPulse
-            ballM[0] = hx + (ox - hx) * ballFloat; ballM[1] = hy + (oy - hy) * ballFloat; ballM[2] = hz + (oz - hz) * ballFloat
-        }
-    }
-    /** Heading of the hips in a pose (radians; 0 = facing as at rest). */
-    private fun hipsFacing(M: FloatArray): Float {
-        // bone 0's rotation applied to the rest forward (Blender -y): its direction in the ground plane
-        val fx = -M[1]; val fy = -M[5]
-        return atan2(fx, -fy)
-    }
-    private fun cameraElevation(): Float {
-        val dx = camPos[0] - px; val dz = camPos[2] - pz
-        return atan2(camPos[1] - .85f, hypot(dx, dz))
-    }
-    private val lt2 = FloatArray(2)
-    /** The point on a plane through him (facing the camera) under a screen position: its heading and how high. */
-    private fun lookTarget(nx: Float, ny: Float): FloatArray {
-        val u = (nx - .5f) * 2f * halfW; val v = (.5f - ny) * 2f * halfH - shiftV
-        val rx = fwd[0] + right[0] * u / S + up[0] * v / S
-        val ry = fwd[1] + right[1] * u / S + up[1] * v / S
-        val rz = fwd[2] + right[2] * u / S + up[2] * v / S
-        // plane through his head, normal = the camera's forward
-        val hx = px; val hy = .85f; val hz = pz
-        val den = rx * fwd[0] + ry * fwd[1] + rz * fwd[2]
-        val t = ((hx - camPos[0]) * fwd[0] + (hy - camPos[1]) * fwd[1] + (hz - camPos[2]) * fwd[2]) / max(1e-4f, den)
-        val tx = camPos[0] + rx * t; val ty = camPos[1] + ry * t; val tz = camPos[2] + rz * t
-        // a little towards the camera too, so he looks out of the screen at your finger
-        val ax = tx + (camPos[0] - tx) * .25f; val az = tz + (camPos[2] - tz) * .25f; val ay = ty + (camPos[1] - ty) * .25f
-        lt2[0] = atan2(ax - px, az - pz)
-        lt2[1] = -atan2(ay - hy, hypot(ax - px, az - pz))
-        return lt2
-    }
-
-    // ---------------------------------------------------------------- particles
-    private fun burst(n: Int, hot: Boolean) {
-        repeat(n) {
-            val a = Random.nextFloat() * 6.283f; val r = .1f + Random.nextFloat() * .35f
-            embers += Ember(px + sin(a) * r, .05f + Random.nextFloat() * .6f, pz + cos(a) * r, .25f + Random.nextFloat() * .45f, 1f,
-                .010f + Random.nextFloat() * .016f, Random.nextFloat() * 6f, hot)
-        }
-    }
-    private fun particles(dt: Float) {
-        if (Random.nextFloat() < dt * (1.5f + 25f * treble + 3f * ball)) burst(1, hot = ball > .3f && Random.nextBoolean())
-        val it = embers.iterator()
-        while (it.hasNext()) {
-            val e = it.next(); e.y += e.vy * dt; e.x += sin(time * 1.3f + e.ph) * .05f * dt; e.life -= dt / 3.2f
-            if (e.life <= 0f) it.remove()
-        }
-        if (embers.size > 90) embers.subList(0, embers.size - 90).clear()
     }
 
     // ---------------------------------------------------------------- draw
     private val vp = IntArray(4)
-    private val feetBox = floatArrayOf(0f, 0f, 0f); private val sprOut = FloatArray(2)
-    private val gl3 = FloatArray(3)
-    private class Flame(var u: Float, var v: Float, var z: Float, var k: Float, var i: Int)
-    private val flames = Array(CANDLES) { Flame(0f, 0f, 0f, 0f, it) }
-    private val order = ArrayList<Flame>(CANDLES)
+    private val origin = floatArrayOf(0f, 0f, 0f); private val sprOut = FloatArray(2); private val gl3 = FloatArray(3)
+    private val tmpW = FloatArray(3); private val tmpM = FloatArray(3)
+    private var sprNeed = 0
 
     override fun draw(input: SceneInput) {
         if (cur == null) return
         GLES20.glGetIntegerv(GLES20.GL_VIEWPORT, vp, 0)
-        val P = pet
-        val m = min(vp[2], vp[3])
-        // where he stands, and how big the camera sees him
-        if (!project(px, 0f, pz)) return
-        val feetU = pr[0]; val feetV = pr[1]
-        project(px, .5f, pz); val kBody = S / pr[2]
-        val bodyDepth = pr[2]
-        val view = toCamera(px, pz)
-        P.yaw = wrap(hdg + comp - view)
-        // the sprite camera looks down at him as steeply as ours does
-        P.camSlope = kotlin.math.tan(atan2(camPos[1] - .5f, hypot(camPos[0] - px, camPos[2] - pz))).coerceIn(.05f, .6f)
-        // lights, in the sprite's space (turned with the view): cold moonlight from the front left, a violet rim
-        val la = -view
-        val lx = -.45f; val ly = .85f; val lz = .5f
-        val c0 = cos(la); val s0 = sin(la)
-        P.lightDir[0] = c0 * lx + s0 * lz; P.lightDir[1] = ly; P.lightDir[2] = -s0 * lx + c0 * lz
-        val pulse = .5f * bass + .3f * beatPulse
-        P.keyCol[0] = .62f; P.keyCol[1] = .66f; P.keyCol[2] = .86f
-        P.rimCol[0] = .62f + .3f * pulse; P.rimCol[1] = .34f; P.rimCol[2] = 1f
-        P.ambCol[0] = .16f + .12f * ball; P.ambCol[1] = .13f + .05f * ball; P.ambCol[2] = .2f
-        if (ball > .01f) {
-            P.toGl(ballM[0], ballM[1], ballM[2], gl3)
+        val P = pet; val mm = min(vp[2], vp[3])
+        val view = view()
+        P.yaw = wrap(facing() - view)
+        P.camSlope = .03f
+        P.dim = dim
+        P.squash = squash + (if (st == St.DANCE) .035f * beatPulse else 0f)
+        P.lean = 0f; P.pivot = 0f
+        P.glow = 0f
+        // light: a cold key from above the camera, a violet rim, the fireball's warm point light
+        val pulse = .5f * bass + .5f * beatPulse
+        P.lightDir[0] = -.35f; P.lightDir[1] = .8f; P.lightDir[2] = .55f
+        val key = .78f + .45f * beatPulse * (if (music) 1f else 0f)
+        P.keyCol[0] = .74f * key; P.keyCol[1] = .73f * key; P.keyCol[2] = .82f * key
+        P.rimCol[0] = .5f + .4f * pulse + .4f * anger; P.rimCol[1] = .26f + .1f * pulse; P.rimCol[2] = .95f - .5f * anger
+        P.ambCol[0] = .1f; P.ambCol[1] = .09f; P.ambCol[2] = .13f
+        val ballAttached = ball == Ball.HAND || ball == Ball.FLOAT || ball == Ball.DROP
+        val ballWorld = ball == Ball.STOLEN || ball == Ball.LOOSE || ball == Ball.RETURN || ball == Ball.KICKED
+        if (ball != Ball.NONE && ballK > .02f) {
+            if (ballAttached) P.toGl(bm[0], bm[1], bm[2], gl3) else { retPos(tmpW); w2m(tmpW, tmpM); P.toGl(tmpM[0], tmpM[1], tmpM[2], gl3) }
             P.ptPos[0] = gl3[0]; P.ptPos[1] = gl3[1]; P.ptPos[2] = gl3[2]
-            val fl = ball * (1.9f + .35f * sin(time * 17f) * sin(time * 7.3f))
-            P.ptCol[0] = 1f * fl; P.ptCol[1] = .42f * fl; P.ptCol[2] = .1f * fl
+            val fl = ballK * (1.8f + .35f * sin(time * 17f) * sin(time * 7.3f)) * (if (ball == Ball.KICKED) 1f / (1f + ballT * 4f) else 1f)
+            P.ptCol[0] = fl; P.ptCol[1] = .42f * fl; P.ptCol[2] = .1f * fl
         } else { P.ptCol[0] = 0f; P.ptCol[1] = 0f; P.ptCol[2] = 0f }
 
+        if (!proj(px, py, pz)) return
+        val feetU = pr[0]; val feetV = pr[1]; val zc = pr[2]
+        val kBody = S / zc
         val boxHalf = P.boxR * kBody
-        P.ensureSprite(min(2048, (boxHalf * 2f * m * 1.2f).toInt()))
+        val need = (boxHalf * 2f * mm * 1.15f).toInt()
+        if (need > sprNeed || need < sprNeed * .4f) sprNeed = need
+        P.ensureSprite(min(2048, sprNeed))
         P.render()
-        // the sprite goes where its feet land on his feet
-        P.projectBox(feetBox, sprOut)
-        val cu = feetU - sprOut[0] * boxHalf; val cv = feetV - sprOut[1] * boxHalf
+        // place the sprite: his feet on his spot — or, while you hold him, his hands on your finger
+        P.projectBox(origin, sprOut)
         val feetT = (sprOut[1] + 1f) * .5f
-        ballVisible = false
-        if (ball > .01f) {
-            P.projectBox(ballM, sprOut)
-            ballU = cu + sprOut[0] * boxHalf; ballV = cv + sprOut[1] * boxHalf
-            ballR = (.12f + .03f * battery) * ball * kBody * (1f + .06f * beatPulse); ballVisible = true
+        var cu = feetU - sprOut[0] * boxHalf; var cv = feetV - sprOut[1] * boxHalf
+        var pivU = feetU; var pivV = feetV + .45f * kBody
+        if (st == St.HELD) {
+            proj(fwx, fwy, pz)
+            val gu = pr[0]; val gv = pr[1]
+            P.projectBox(handMid, sprOut)
+            cu = gu - sprOut[0] * boxHalf; cv = gv - sprOut[1] * boxHalf
+            pivU = gu; pivV = gv
+            // where that puts his feet in the world
+            px = (fwx - handMid[0] * cos(facing())).coerceIn(-xLimit(pz) - .3f, xLimit(pz) + .3f)
+            py = max(0f, fwy - handMid[2] - .02f)
+        }
+        val rot = swing
+        if (abs(rot) > 1e-3f) { val dx = cu - pivU; val dy = cv - pivV; val c = cos(rot); val s = sin(rot); cu = pivU + c * dx - s * dy; cv = pivV + s * dx + c * dy }
+        // body box for touches
+        bodyU = feetU; bodyHW = .26f * kBody; bodyV0 = feetV - .05f * kBody; bodyV1 = feetV + 1.05f * kBody
+        if (st == St.HELD) { bodyU = cu; bodyV0 = cv - .5f * kBody; bodyV1 = cv + .6f * kBody }
+
+        // where the fireball is on screen
+        ballOn = false
+        if (ball != Ball.NONE && ballK > .02f) {
+            if (ballAttached) { P.projectBox(bm, sprOut); var bu = cu + sprOut[0] * boxHalf; var bv2 = cv + sprOut[1] * boxHalf
+                if (abs(rot) > 1e-3f) { val dx = bu - cu; val dy = bv2 - cv; bu = cu + cos(rot) * dx - sin(rot) * dy; bv2 = cv + sin(rot) * dx + cos(rot) * dy }
+                ballU = bu; ballV = bv2; ballR = (.1f + .03f * (if (charging) battery else .6f)) * ballK * kBody * (1f + .08f * beatPulse); ballOn = true }
+            else if (ballWorld) { retPos(tmpW); if (proj(tmpW[0], tmpW[1], tmpW[2])) { ballU = pr[0]; ballV = pr[1]; ballR = (.11f + .03f * battery) * ballK * S / pr[2]; ballOn = true } }
         }
 
-        // candles round the stage, sorted by depth: the ones behind him first
-        for (f in flames) {
-            val a = f.i * 6.2832f / CANDLES + .35f
-            if (project(sin(a) * RING, .13f, cos(a) * RING)) { f.u = pr[0]; f.v = pr[1]; f.z = pr[2]; f.k = S / pr[2] } else f.z = -1f
-        }
-        order.clear(); for (f in flames) if (f.z > 0f) order += f
-        order.sortByDescending { it.z }
-
+        val vFloor = run { proj(px, 0f, pz); pr[1] }
         P.beginFx()
-        // the stage floor: a dark pool and a rune circle that stays put in the world
-        run {
-            project(0f, 0f, 0f); val cu0 = pr[0]; val cz0 = pr[2]
-            val R = RING / .62f
-            val sx = sin(camYaw); val cz = cos(camYaw)
-            project(sx * R, 0f, cz * R); val vNear = pr[1]
-            project(-sx * R, 0f, -cz * R); val vFar = pr[1]
-            val hw = R * S / cz0; val hh = (vFar - vNear) * .5f
-            P.param(camYaw, (bass * 1.2f + beatPulse * .6f).coerceAtMost(1.2f), ball, 0f)
-            P.quad(15f, cu0, (vNear + vFar) * .5f, hw, abs(hh), 0f, .62f, .36f, 1f, 1f)
-        }
-        // a soft shaft of moonlight on him
-        run {
-            val top = halfH + .1f; val hgt = (top - feetV) * .5f
-            P.param(0f)
-            P.quad(16f, feetU, feetV + hgt, kBody * .75f, hgt, 0f, .45f, .5f, .9f, .13f + .05f * bass)
-        }
-        // candles behind him
-        val bodyZ = bodyDepth
-        for (f in order) if (f.z > bodyZ) candle(P, f)
-        // light pooled under his feet: violet, warm while the fire burns
+        // the black mirror: light pooled under him (his eyes, the fire, the beat), then his reflection
+        val warm = (if (ballOn && ball != Ball.KICKED) .55f * ballK else 0f) + .3f * anger
+        val beatGlow = if (music) .25f * bass + .55f * beatPulse else 0f
         P.param(0f)
-        P.quad(13f, feetU, feetV, kBody * (.42f + .12f * bass), kBody * .075f, 0f, .55f + .45f * ball, .3f + .12f * ball, 1f - .7f * ball, .45f + .35f * bass + .4f * ball)
-        // reflection in the black floor, a contact shadow, then him
-        P.reflect(cu, feetV - (cv - feetV), boxHalf, .26f, feetT)
-        P.quad(1f, feetU, feetV, kBody * .22f, kBody * .04f, 0f, 0f, 0f, 0f, .85f)
-        P.sprite(cu, cv, boxHalf, 0f, 1f)
-        // the fireball, the battery level burning in it
-        if (ballVisible) {
-            val t = time % 60f
-            P.param(0f)
-            P.quad(13f, ballU, ballV, ballR * 3.2f, ballR * 3.2f, 0f, 1f, .42f, .1f, .55f * ball)
-            P.param(t, (.3f * bass + .5f * beatPulse + (if (battery >= .995f) .4f else 0f)).coerceAtMost(1f), 0f, 0f)
-            P.quad(14f, ballU, ballV, ballR * 1.25f, ballR * 1.25f, 0f, 1f, .96f, .86f, min(1f, ball * 1.4f))
-            val pct = (battery * 100f + .5f).toInt().coerceIn(0, 100)
-            if (ball > .35f) {
-                ensurePct(pct)
-                if (pctTex != 0) P.texQuad(pctTex, ballU, ballV - ballR * .02f, ballR * .95f, ballR * .475f, ((ball - .35f) / .4f).coerceIn(0f, 1f))
+        P.quad(13f, feetU, vFloor, kBody * (.5f + .25f * beatGlow), kBody * .07f, 0f, .9f, .25f + .2f * warm, .5f - .3f * warm, (.12f + beatGlow * .9f + warm * .6f) * exp(-py * 1.5f))
+        val reflA = .3f * exp(-py * 1.6f) * (1f - dim)
+        if (reflA > .01f) P.reflect(cu, 2f * vFloor - cv, boxHalf, reflA, feetT, -rot)
+        if (eyeVis > .01f) eyeGlows(P, cu, cv, boxHalf, rot, vFloor, reflA, true)
+        if (ballOn && ball != Ball.KICKED) { val rv = 2f * vFloor - ballV; P.param(0f); P.quad(13f, ballU, rv, ballR * 3f, ballR * 3f, 0f, 1f, .42f, .1f, .3f * ballK * exp(-max(0f, ballV - vFloor) / kBody)) }
+        // contact shadow, him, his eyes
+        P.quad(1f, feetU, vFloor, kBody * .2f, kBody * .035f, 0f, 0f, 0f, 0f, .85f * exp(-py * 4f))
+        P.sprite(cu, cv, boxHalf, rot, 1f)
+        if (eyeVis > .01f) eyeGlows(P, cu, cv, boxHalf, rot, vFloor, 0f, false)
+        // the fireball (and the trail of one flying at you)
+        if (ball == Ball.KICKED) for (i in trailN - 1 downTo 1 step 2) { val tp = trail[i]; if (!proj(tp[0], tp[1], tp[2])) continue
+            val r = .1f * S / pr[2] * (1f - i / 12f); P.param(0f); P.quad(13f, pr[0], pr[1], r * 2.4f, r * 2.4f, 0f, 1f, .35f, .06f, .5f * (1f - i / 11f)) }
+        if (ballOn) drawBall(P)
+        // sparks
+        for (s in sparks) {
+            val k = 1f - s.life / s.max
+            if (s.hot) P.quad(13f, s.u, s.v, s.s * 2f, s.s * 2f, 0f, 1f, .45f + .4f * k, .12f + .3f * k * k, k)
+            else P.quad(13f, s.u, s.v, s.s * 2f, s.s * 2f, 0f, .75f, .88f, 1f, k)
+        }
+        // the glass: cracks, scorch marks, flashes — on top of everything
+        for (d in decals) {
+            val fade = (1f - ((d.t - (d.life - 2f)) / 2f).coerceIn(0f, 1f))
+            if (d.kind == 0) {
+                ensureCrack(); if (crackTex == 0) continue
+                val grow = min(1f, d.t / .08f)
+                P.texQuad(crackTex, d.u + shU, d.v + shV, d.size * grow, d.size * grow, fade * .95f, d.rot)
+            } else {
+                ensureScorch(); if (scorchTex == 0) continue
+                val cool = exp(-d.t * .45f)
+                P.param(0f)
+                P.quad(13f, d.u + shU, d.v + shV, d.size * 1.2f, d.size * 1.2f, 0f, 1f, .3f + .3f * cool, .05f, .55f * cool * fade)
+                P.texQuad(scorchTex, d.u + shU, d.v + shV, d.size, d.size, fade * (.35f + .65f * cool), d.rot)
             }
         }
-        // candles in front of him
-        for (f in order) if (f.z <= bodyZ) candle(P, f)
-        // embers drifting up through the air
-        for (e in embers) {
-            if (!project(e.x, e.y, e.z)) continue
-            val k = S / pr[2]
-            val al = (e.life * (1f - e.life) * 4f).coerceIn(0f, 1f)
-            if (e.hot) P.quad(9f, pr[0], pr[1], e.s * k, e.s * k, 0f, 1f, .55f, .2f, al)
-            else P.quad(9f, pr[0], pr[1], e.s * k, e.s * k, 0f, .78f, .58f, 1f, al * .85f)
+        if (flash > 0f) {
+            val r = flashR * (1.3f - .6f * flash)
+            P.param(0f)
+            if (flashHot) { P.param(time % 60f, 1f, 0f, 0f); P.quad(14f, flashU + shU, flashV + shV, r, r, 0f, 1f, .95f, .8f, flash) }
+            P.param(0f); P.quad(13f, flashU + shU, flashV + shV, r * 1.4f, r * 1.4f, 0f, if (flashHot) 1f else .8f, if (flashHot) .55f else .9f, if (flashHot) .2f else 1f, flash * .8f)
         }
         P.endFx()
     }
 
-    private fun candle(P: Pet3D, f: Flame) {
-        val s = candleSeed[f.i]
-        val flick = .85f + .15f * sin(time * 9f + s * 3f) * sin(time * 5.3f + s) + .6f * beatPulse
-        // its glow on the floor, then the flame
-        P.param(0f)
-        P.quad(13f, f.u, f.v - .13f * f.k * .9f, f.k * .22f, f.k * .05f, 0f, 1f, .5f, .15f, .35f * flick)
-        P.param((time + s * 7f) % 60f, 0f, 1f, 0f)
-        P.quad(14f, f.u, f.v, f.k * .055f * flick, f.k * .12f * flick, 0f, 1f, .97f, .85f, .95f)
+    /** His eye sockets glow: embers, hotter when he's angry, flaring on the beat. Mirrored in the floor too. */
+    private fun eyeGlows(P: Pet3D, cu: Float, cv: Float, boxHalf: Float, rot: Float, vFloor: Float, reflA: Float, mirror: Boolean) {
+        val heat = .55f + .6f * anger + (if (music) .5f * bass + .7f * beatPulse + .3f * treble else 0f) + (if (ball != Ball.NONE) .25f * ballK else 0f)
+        val r = boxHalf * .05f * (1f + .25f * anger + .2f * beatPulse)
+        val flick = .9f + .1f * sin(time * 23f) * sin(time * 7.7f)
+        for (i in 0..1) {
+            P.projectBox(eyeM[i], sprOut)
+            var u = cu + sprOut[0] * boxHalf; var v = cv + sprOut[1] * boxHalf
+            if (abs(rot) > 1e-3f) { val dx = u - cu; val dy = v - cv; u = cu + cos(rot) * dx - sin(rot) * dy; v = cv + sin(rot) * dx + cos(rot) * dy }
+            val a = eyeVis * flick * (1f - dim)
+            if (mirror) { P.quad(13f, u, 2f * vFloor - v, r * 2.2f, r * 2.2f, 0f, 1f, .3f, .05f, a * heat * reflA * 1.6f); continue }
+            P.quad(13f, u, v, r * 2.6f, r * 2.6f, 0f, 1f, .28f + .1f * (1f - anger), .04f, a * heat * .7f)
+            P.quad(13f, u, v, r * .8f, r * .8f, 0f, 1f, .75f, .4f, a * min(1f, heat) * .9f)
+        }
     }
 
+    private fun drawBall(P: Pet3D) {
+        val t = time % 60f
+        P.param(0f)
+        P.quad(13f, ballU, ballV, ballR * 3.4f, ballR * 3.4f, 0f, 1f, .42f, .1f, .55f * ballK)
+        P.param(t, (.3f * bass + .5f * beatPulse + .5f * anger + (if (charging && battery >= .995f) .4f else 0f)).coerceAtMost(1f), 0f, 0f)
+        P.quad(14f, ballU, ballV, ballR * 1.3f, ballR * 1.3f, 0f, 1f, .96f, .86f, min(1f, ballK * 1.4f))
+        if (charging && ballK > .35f && ball != Ball.KICKED) {
+            val pct = (battery * 100f + .5f).toInt().coerceIn(0, 100)
+            ensurePct(pct)
+            if (pctTex != 0) P.texQuad(pctTex, ballU, ballV - ballR * .02f, ballR * .95f, ballR * .475f, ((ballK - .35f) / .4f).coerceIn(0f, 1f))
+        }
+    }
+    /** World position of a free fireball (the return trip eases from where it was to his hands). */
+    private fun retPos(out: FloatArray) {
+        if (ball == Ball.RETURN) {
+            m2w(handMidFwd(), tmpR)
+            val k = (ballT / .55f).coerceIn(0f, 1f).let { it * it * (3 - 2 * it) }
+            for (i in 0 until 3) out[i] = retFrom[i] + (tmpR[i] - retFrom[i]) * k
+            out[1] += sin(k * PI.toFloat()) * .25f
+        } else for (i in 0 until 3) out[i] = bw[i]
+    }
+    private val tmpR = FloatArray(3); private val hmF = FloatArray(3)
+    private fun handMidFwd(): FloatArray { hmF[0] = handMid[0]; hmF[1] = handMid[1] - .1f; hmF[2] = handMid[2] + .04f; return hmF }
+
+    // ---------------------------------------------------------------- textures
     /** The battery level as a texture (only redrawn when it changes): white-hot digits with an amber glow. */
     private fun ensurePct(pct: Int) {
         if (pct == pctShown && pctTex != 0) return
@@ -676,34 +900,41 @@ class ReaperScene(private val context: Context) : Creature {
         p.color = 0xFFFF7A1A.toInt(); p.setShadowLayer(16f, 0f, 0f, 0xFFFF5A00.toInt()); cv.drawText(txt, bw / 2f, y, p)
         p.clearShadowLayer(); p.style = Paint.Style.STROKE; p.strokeWidth = 7f; p.color = 0xCC5A1200.toInt(); cv.drawText(txt, bw / 2f, y, p)
         p.style = Paint.Style.FILL; p.color = 0xFFFFF6E0.toInt(); cv.drawText(txt, bw / 2f, y, p)
-        if (pctTex == 0) { val ids = IntArray(1); GLES20.glGenTextures(1, ids, 0); pctTex = ids[0] }
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, pctTex)
+        pctTex = upload(bmp, pctTex)
+        pctShown = pct
+    }
+    private fun ensureCrack() { if (crackTex == 0) crackTex = upload(makeCrack(768), 0) }
+    private fun ensureScorch() { if (scorchTex == 0) scorchTex = upload(makeScorch(512), 0) }
+    private fun upload(bmp: Bitmap, reuse: Int): Int {
+        var t = reuse
+        if (t == 0) { val ids = IntArray(1); GLES20.glGenTextures(1, ids, 0); t = ids[0] }
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, t)
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
         // Android bitmaps are premultiplied, which is what the compositing blend wants; upside down for GL
         val flip = android.graphics.Matrix().apply { preScale(1f, -1f) }
-        val up = Bitmap.createBitmap(bmp, 0, 0, bw, bh, flip, false)
+        val up = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, flip, false)
         GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, up, 0)
         up.recycle(); bmp.recycle()
-        pctShown = pct
+        return t
     }
 
     // ---------------------------------------------------------------- bone helpers
     private val intCache = HashMap<String, IntArray>(); private val vecCache = HashMap<String, FloatArray>()
     private fun ints(m: JSONObject, k: String): IntArray = intCache.getOrPut(k) { val a = m.optJSONArray(k); if (a == null) IntArray(0) else IntArray(a.length()) { a.getInt(it) } }
     private fun vec(m: JSONObject, k: String): FloatArray = vecCache.getOrPut(k) { val a = m.optJSONArray(k); if (a == null) FloatArray(3) else FloatArray(3) { a.getDouble(it).toFloat() } }
-    private val pivRing = Array(4) { FloatArray(3) }; private var pivI = 0
+    private val pivRing = Array(6) { FloatArray(3) }; private var pivI = 0
     /** A rest-pose point carried by bone [b] in pose [M]. */
     private fun piv3(M: FloatArray, b: Int, r: FloatArray): FloatArray {
-        val o = b * 12; val out = pivRing[pivI]; pivI = (pivI + 1) and 3
+        val o = b * 12; val out = pivRing[pivI]; pivI = (pivI + 1) % pivRing.size
         for (i in 0 until 3) out[i] = M[o + i * 4] * r[0] + M[o + i * 4 + 1] * r[1] + M[o + i * 4 + 2] * r[2] + M[o + i * 4 + 3]
         return out
     }
     /** Turns bones about the model's vertical axis through bone [b]'s posed pivot. */
     private fun rotWorldZ(M: FloatArray, list: IntArray, b: Int, pivRest: FloatArray, a: Float) {
-        val p = piv3(M, b, pivRest); rot3(M, list, p, 0f, 0f, 1f, a)
+        val p = piv3(M, b, pivRest); tmpP[0] = p[0]; tmpP[1] = p[1]; tmpP[2] = p[2]; rot3(M, list, tmpP, 0f, 0f, 1f, a)
     }
     /** Turns bones about one of bone [b]'s own axes (as posed) through its pivot: a hinge that moves with it. */
     private fun rotLocal(M: FloatArray, list: IntArray, b: Int, pivRest: FloatArray, ax: Float, ay: Float, az: Float, a: Float) {
@@ -713,8 +944,7 @@ class ReaperScene(private val context: Context) : Creature {
         var y = M[o + 4] * ax + M[o + 5] * ay + M[o + 6] * az
         var z = M[o + 8] * ax + M[o + 9] * ay + M[o + 10] * az
         val l = sqrt(x * x + y * y + z * z).let { if (it < 1e-6f) 1f else it }; x /= l; y /= l; z /= l
-        val px0 = p[0]; val py0 = p[1]; val pz0 = p[2]
-        tmpP[0] = px0; tmpP[1] = py0; tmpP[2] = pz0
+        tmpP[0] = p[0]; tmpP[1] = p[1]; tmpP[2] = p[2]
         rot3(M, list, tmpP, x, y, z, a)
     }
     private val tmpP = FloatArray(3)
@@ -736,4 +966,84 @@ class ReaperScene(private val context: Context) : Creature {
     }
 
     private fun wrap(a: Float): Float { var x = a; val tau = (2 * PI).toFloat(); while (x > PI) x -= tau; while (x < -PI) x += tau; return x }
+
+    companion object {
+        /** Cracked glass: a shattered impact point, jagged radial cracks with branches, and rings between them. */
+        internal fun makeCrack(n: Int, seed: Int = Random.nextInt()): Bitmap {
+            val rnd = Random(seed)
+            val bmp = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888)
+            val c = Canvas(bmp); val cx = n / 2f; val cy = n / 2f; val R = n * .48f
+            val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND; color = 0x55A8C8FF; maskFilter = BlurMaskFilter(n * .006f, BlurMaskFilter.Blur.NORMAL) }
+            val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND; color = 0xF0F4F8FF.toInt() }
+            val rings = floatArrayOf(.16f, .33f, .55f)
+            val arms = 9 + rnd.nextInt(5)
+            val ringPts = Array(rings.size) { arrayOfNulls<FloatArray>(arms) }
+            val paths = ArrayList<Pair<Path, Float>>()
+            for (i in 0 until arms) {
+                var a = i * 6.2832f / arms + (rnd.nextFloat() - .5f) * .45f
+                val len = R * (.55f + .45f * rnd.nextFloat())
+                var x = cx; var y = cy; var r = 0f
+                val p = Path(); p.moveTo(x, y)
+                var ri = 0
+                while (r < len) {
+                    val step = n * (.03f + .05f * rnd.nextFloat())
+                    a += (rnd.nextFloat() - .5f) * .22f
+                    x += cos(a) * step; y += sin(a) * step; r = hypot(x - cx, y - cy)
+                    p.lineTo(x, y)
+                    while (ri < rings.size && r > rings[ri] * R * 1.6f) { ringPts[ri][i] = floatArrayOf(x, y); ri++ }
+                    if (rnd.nextFloat() < .18f && r > R * .12f) {
+                        // a branch
+                        val b = Path(); b.moveTo(x, y); var bx = x; var by = y; var ba = a + (if (rnd.nextBoolean()) 1 else -1) * (.4f + .5f * rnd.nextFloat())
+                        repeat(2 + rnd.nextInt(4)) { ba += (rnd.nextFloat() - .5f) * .6f; val s = n * (.015f + .025f * rnd.nextFloat()); bx += cos(ba) * s; by += sin(ba) * s; b.lineTo(bx, by) }
+                        paths += b to (1f - r / R) * .6f + .3f
+                    }
+                }
+                paths += p to 1f
+            }
+            for (ri in rings.indices) for (i in 0 until arms) {
+                val a = ringPts[ri][i] ?: continue; val b = ringPts[ri][(i + 1) % arms] ?: continue
+                if (rnd.nextFloat() > .85f - ri * .2f) continue
+                val p = Path(); p.moveTo(a[0], a[1])
+                val mx = (a[0] + b[0]) / 2f + (rnd.nextFloat() - .5f) * n * .03f; val my = (a[1] + b[1]) / 2f + (rnd.nextFloat() - .5f) * n * .03f
+                p.lineTo(mx, my); p.lineTo(b[0], b[1])
+                paths += p to .55f
+            }
+            for ((p, k) in paths) { glow.strokeWidth = n * .012f * k; c.drawPath(p, glow) }
+            for ((p, k) in paths) { line.strokeWidth = max(1.2f, n * .0032f * k); line.alpha = (240 * (.55f + .45f * k)).toInt(); c.drawPath(p, line) }
+            // the shattered centre
+            val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xCCEAF2FF.toInt(); maskFilter = BlurMaskFilter(n * .01f, BlurMaskFilter.Blur.NORMAL) }
+            c.drawCircle(cx, cy, n * .018f, dot)
+            val shard = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = 0xDDF4F8FF.toInt(); strokeWidth = max(1f, n * .0025f) }
+            repeat(10) { val a = rnd.nextFloat() * 6.28f; val r0 = n * .01f; val r1 = n * (.03f + .04f * rnd.nextFloat()); c.drawLine(cx + cos(a) * r0, cy + sin(a) * r0, cx + cos(a) * r1, cy + sin(a) * r1, shard) }
+            return bmp
+        }
+
+        /** A burn left on the glass by a fireball: glowing splatter and streaks around a dark core. */
+        internal fun makeScorch(n: Int, seed: Int = Random.nextInt()): Bitmap {
+            val rnd = Random(seed)
+            val bmp = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888)
+            val c = Canvas(bmp); val cx = n / 2f; val cy = n / 2f
+            val p = Paint(Paint.ANTI_ALIAS_FLAG)
+            // streaks flung outwards
+            repeat(46) {
+                val a = rnd.nextFloat() * 6.2832f; val len = n * (.18f + .3f * rnd.nextFloat()); val w0 = n * (.012f + .02f * rnd.nextFloat())
+                val steps = 48
+                for (k in 0 until steps) {
+                    val f = k / (steps - 1f); val r = n * .07f + len * f
+                    p.color = android.graphics.Color.argb((60 * (1f - f)).toInt(), 255, (110 + 90 * (1f - f)).toInt(), (30 + 40 * (1f - f)).toInt())
+                    c.drawCircle(cx + cos(a) * r, cy + sin(a) * r, w0 * (1f - f * .85f) * .7f, p)
+                }
+            }
+            // droplets
+            repeat(30) {
+                val a = rnd.nextFloat() * 6.2832f; val r = n * (.12f + .34f * rnd.nextFloat() * rnd.nextFloat() * 1.6f).coerceAtMost(n * .46f)
+                p.color = android.graphics.Color.argb(120 + rnd.nextInt(120), 255, 120 + rnd.nextInt(100), 40)
+                c.drawCircle(cx + cos(a) * r, cy + sin(a) * r, n * (.004f + .01f * rnd.nextFloat()), p)
+            }
+            // the hot ring and the charred core
+            p.shader = android.graphics.RadialGradient(cx, cy, n * .2f, intArrayOf(0xFF2A0800.toInt(), 0xE0FF7A1A.toInt(), 0x00FF5000), floatArrayOf(.35f, .62f, 1f), android.graphics.Shader.TileMode.CLAMP)
+            c.drawCircle(cx, cy, n * .2f, p); p.shader = null
+            return bmp
+        }
+    }
 }

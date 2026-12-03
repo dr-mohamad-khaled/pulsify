@@ -416,7 +416,7 @@ private fun LookPanel(state: AppState) {
             if (info.id == 9) {
                 // Gloop Gang: how many blobs, so the answers are numbers
                 Row(Modifier.padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    app.pulsify.engine.GLOOP_SIZES.forEachIndexed { i, n -> Pill(n.toString(), i == state.coat) { state.applyCoat(i) } }
+                    app.pulsify.engine.GLOOP_SIZES.forEachIndexed { i, n -> Pill(listOf("Solo", "Trio", "Squad", "Party")[i], i == state.coat) { state.applyCoat(i) } }
                 }
             } else OrbRow(info.coats.map { Color(it.base) to Color(it.rim) }, state.coat) { state.applyCoat(it) }
             Gap(10.dp)

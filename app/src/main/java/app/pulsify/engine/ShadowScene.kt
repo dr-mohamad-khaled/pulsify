@@ -176,7 +176,7 @@ class ShadowScene : Creature {
             if (fHit == "none" && time - fT0 > .6f && fMoved < .04f && act?.n != "stare" && !fUsed) doAct("stare") }
         val a = act
         if (a == null && !fDown) {
-            if (time - lastTouch > 10f && !music && !charging) { doAct("lurk"); lurk = true }
+            if (time - lastTouch > 25f && !music && !charging) { doAct("lurk"); lurk = true }
             else if (rnd() < dt * .25f) doAct(listOf("look", "smirk", "roll", "chatter", if (rnd() < .3f) "laugh" else "look")[Random.nextInt(5)])
         }
         if (a != null) {
@@ -192,7 +192,7 @@ class ShadowScene : Creature {
                     if (!fDown && !a.hold) act = null; if (a.hold && t > 3f) doAct("laugh") }
                 "gaze" -> { lX = clamp(a.gx * 1.6f, -1f, 1f); lY = clamp((a.gy + .1f) * 1.8f, -1f, 1f); val k = win(t, 0f, .08f, 1.6f, 2.2f); wd = 1 + .12f * win(t, 0f, .06f, .3f, .7f); pu = 1 - .3f * win(t, 0f, .06f, .3f, .7f); sk = .5f * sign(lX) * k; sq = .25f * win(t, .7f, 1f, 1.6f, 2.2f) }
                 "vanish" -> { fd = if (t < .45f) 1 - sm(t / .4f) else sm((t - .55f) / .4f); if (t < .45f && rnd() < .5f) emit(PUFF, (rnd() - .5f) * 1.2f, (rnd() - .5f) * .8f, 2, max = 1f, s = .08f); if (t > .5f) { sq = .5f * win(t, .6f, .8f, 1f, 1.1f); gr = 1.2f } }
-                "lurk" -> { fd = .1f; open = .1f + .1f * max(0f, sin(t * .6f)).pow(30); mo = .05f; gr = .7f; lurk = true; if (floor(t).toInt() % 9 == 6) { open = sm((t % 1) * 3) * .8f; lX = sin(t * 2) } }
+                "lurk" -> { fd = .55f; open = .18f + .1f * max(0f, sin(t * .6f)).pow(30); mo = .05f; gr = .7f; lurk = true; if (floor(t).toInt() % 9 == 6) { open = sm((t % 1) * 3) * .8f; lX = sin(t * 2) } }
                 "startle" -> { val k = win(t, 0f, .05f, .7f, 1.2f); wd = 1 + .3f * k; pu = 1 - .6f * k; mo = .12f + .6f * k; gr = 1 - .6f * k; mW = 1 - .35f * k; scT = 1 - .08f * k; if (a.gy < 0) { lY = -1f; lX = .1f } }
                 "look" -> { lX = sin(t * 2.4f) * .9f; lY = .2f * cos(t * 1.7f); sk = .5f * sin(t * 2.4f) }
                 "smirk" -> { if (a.s == 0f) a.s = if (rnd() < .5f) -1f else 1f; sk = .9f * win(t, 0f, .3f, 1.8f, 2.2f) * a.s; sq = .35f * win(t, 0f, .3f, 1.8f, 2.2f); tl = .06f * sk }
@@ -216,7 +216,7 @@ class ShadowScene : Creature {
         if (!(poking && ap!!.side < 0)) openL.step(open * (1 - bl), 7f, .7f, dt); if (!(poking && ap!!.side > 0)) openR.step(open * (1 - bl), 7f, .7f, dt)
         if (poking) (if (ap!!.side < 0) openR else openL).step(1.15f, 7f, .7f, dt)
         squint.step(sq, 5f, .7f, dt); wide.step(wd, 4f, .5f, dt); pupilS.step(pu, 5f, .6f, dt); angry.step(an, 4f, .7f, dt)
-        mw.step(mW, 4f, .45f, dt); mopen.step(mo + if (music) .25f * bass else 0f, 7f, .5f, dt); grin.step(gr, 3.5f, .4f, dt); smirk.step(sk, 3f, .6f, dt); fade.step(fd, 2.5f, .9f, dt); tilt.step(tl, 3f, .5f, dt)
+        mw.step(mW, 4f, .45f, dt); mopen.step(mo + if (music) .25f * bass else 0f, 7f, .5f, dt); grin.step(gr, 3.5f, .4f, dt); smirk.step(sk, 3f, .6f, dt); fade.step(fd, if (fd < fade.x) .8f else 2.5f, .9f, dt); tilt.step(tl, 3f, .5f, dt)
         updParts(dt)
     }
 
