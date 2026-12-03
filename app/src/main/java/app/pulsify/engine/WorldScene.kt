@@ -514,15 +514,8 @@ class WorldScene(private val context: Context) {
             86 to PhotoWorld(0.84f, 0.50f, 5, sky = false, live = 1),               // Coral Reef (fish)
             87 to PhotoWorld(0.84f, 0.50f, 5, sky = false),                         // Deep Trench
             88 to PhotoWorld(0.84f, 0.50f, 5, sky = false, live = 1),               // Moss Garden
-            89 to PhotoWorld(0.78f, 0.45f, 9, live = 4),                            // Volcano Crater (Gromble)
-            90 to PhotoWorld(0.80f, 0.50f, 9, live = 12),                           // Haunted Courtyard
-            91 to PhotoWorld(0.80f, 0.60f, 7, sky = false),                         // Crystal Cave
             92 to PhotoWorld(0.80f, 0.55f, 6, sky = false),                         // Robot Lab (Bolt)
-            93 to PhotoWorld(0.80f, 0.42f, 8, live = 1),                            // Sky Rooftop
             94 to PhotoWorld(0.80f, 0.50f, 8, sky = false, live = 1),               // Space Deck
-            95 to PhotoWorld(0.80f, 0.48f, 4, live = 11, waterTop = 0.40f, waterBottom = 0.50f), // Lily Pond (Snowy)
-            96 to PhotoWorld(0.80f, 0.42f, 4, live = 9),                            // Farmyard
-            97 to PhotoWorld(0.80f, 0.50f, 1, live = 1),                            // Blossom Garden
         )
 
         private fun smooth(a: Float, b: Float, x: Float): Float {

@@ -468,13 +468,17 @@ class StatueScene(private val context: Context) : Creature {
             GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, ibo); GLES20.glBufferData(GLES20.GL_ELEMENT_ARRAY_BUFFER, ni * 4, ib, GLES20.GL_STATIC_DRAW)
         }
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0); GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
-        texC = texture("statues/${look.file}_c.webp"); texN = texture("statues/${look.file}_n.webp"); texMR = texture("statues/${look.file}_mr.webp")
+        texC = texture("statues/${look.file}_c.webp"); texN = texture(if (hasAsset("statues/${look.file}_n.jpg")) "statues/${look.file}_n.jpg" else "statues/${look.file}_n.webp"); texMR = texture("statues/${look.file}_mr.webp")
         loaded = look.file
     }
 
     private var aniso = -1f
+    private fun hasAsset(p: String) = try { context.assets.open(p).close(); true } catch (_: Exception) { false }
     private fun texture(path: String): Int {
-        val opts = BitmapFactory.Options().apply { inPremultiplied = false; inScaled = false }
+        // metal/roughness is smooth detail: half size reads the same and saves ~16 MB of GPU memory per statue
+        val half = path.endsWith("_mr.webp") && BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            .also { o -> context.assets.open(path).use { BitmapFactory.decodeStream(it, null, o) } }.outWidth > 1024
+        val opts = BitmapFactory.Options().apply { inPremultiplied = false; inScaled = false; if (half) inSampleSize = 2 }
         val bmp = context.assets.open(path).use { BitmapFactory.decodeStream(it, null, opts) }!!
         val t = IntArray(1); GLES20.glGenTextures(1, t, 0)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, t[0])

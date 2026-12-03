@@ -115,7 +115,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /** What the mode dial can show. Which ones appear depends on what is on the wallpaper. */
-private enum class Mode(val label: String) { LOOK("Look"), WORLD("World"), TRICKS("Tricks"), TIME("Time"), SOUND("Sound"), SKY("Sky"), LOOPS("Loops") }
+private enum class Mode(val label: String) { LOOK("Look"), WORLD("World"), TRICKS("Tricks"), TIME("Time"), SOUND("Sound"), SKY("Sky") }
 
 val ACCENT_PRESETS = listOf(
     0, // auto: follow the wallpaper
@@ -143,16 +143,15 @@ fun StudioScreen(state: AppState, onBack: () -> Unit) {
     var tick by remember { mutableIntStateOf(0) }
 
     val modes = when {
-        state.video >= 0 -> listOf(Mode.LOOPS)
         app.pulsify.engine.creatureInfo(state.character) != null -> {
             // Cosmo floats in his own space and Phantoms live in pitch black: no world or time to pick there,
             // and Cosmo has no tricks worth a panel.
             val id = state.character
-            // Gromble lives on black (no world, no time); the Gloop Gang only picks a plain colour (no time)
+            // Reaper lives on his own black stage (no look, world or time); the Gloop Gang only picks a plain colour (no time)
             val noWorld = id == app.pulsify.engine.COSMO_ID || id == app.pulsify.engine.SHADOW_ID || id == 6
             val noTime = noWorld || id == 9
             buildList {
-                add(Mode.LOOK); if (!noWorld) add(Mode.WORLD)
+                if (id != 6) add(Mode.LOOK); if (!noWorld) add(Mode.WORLD)
                 if (id != app.pulsify.engine.COSMO_ID) add(Mode.TRICKS)
                 if (!noTime) add(Mode.TIME); add(Mode.SOUND)
             }
@@ -241,7 +240,6 @@ fun StudioScreen(state: AppState, onBack: () -> Unit) {
                             Mode.TIME -> TimePanel()
                             Mode.SOUND -> SoundPanel(state, source, spectrum, tick)
                             Mode.SKY -> SkyPanel(state)
-                            Mode.LOOPS -> LoopsPanel(state)
                         }
                     }
                 }
@@ -276,7 +274,6 @@ fun StudioScreen(state: AppState, onBack: () -> Unit) {
 }
 
 private fun subtitle(state: AppState): String {
-    if (app.pulsify.engine.videoLoop(state.video) != null) return "Video loop"
     val info = app.pulsify.engine.creatureInfo(state.character) ?: return SKY_VARIANTS.getOrNull(state.variant)?.group?.removeSuffix("s") ?: "Liquid"
     val env = app.pulsify.engine.envsFor(info, state.style).getOrNull(state.env)?.name ?: ""
     val look = if (app.pulsify.engine.coatMatters(info, state.style)) info.coats.getOrNull(state.coat)?.name ?: ""
@@ -567,7 +564,7 @@ private fun WorldPanel(state: AppState, onPlace: () -> Unit) {
                 val w = e.world
                 val asset = when {
                     w == app.pulsify.engine.USER_WORLD -> if (hasPhoto) "file:" + java.io.File(ctx.filesDir, app.pulsify.core.Pulse.prefs.userBgFile(state.character, state.style)).path + "#" + photoRev else null
-                    w >= app.pulsify.engine.AQUA_WORLD0 && w < app.pulsify.engine.ORBIT_WORLD0 -> "aquarium/bg_${w - app.pulsify.engine.AQUA_WORLD0}.jpg"
+                    w >= app.pulsify.engine.AQUA_WORLD0 && w < app.pulsify.engine.AQUA_WORLD0 + 100 -> "aquarium/bg_${w - app.pulsify.engine.AQUA_WORLD0}.jpg"
                     w >= 0 && w < app.pulsify.engine.SOLID_WORLD -> app.pulsify.engine.WorldScene.worldAsset(w, night)
                     w == app.pulsify.engine.BOT_ROOM_WORLD -> "thumbs/bot_room.jpg"
                     else -> null
@@ -622,9 +619,12 @@ private fun Poster(asset: String?, name: String, selected: Boolean, c1: Color, c
 }
 
 /** Decoded card pictures, so a shelf scrolled back into view shows them at once (about 48 MB at most). */
-private val THUMBS = object : android.util.LruCache<String, ImageBitmap>(48 * 1024 * 1024) {
+private val THUMBS = object : android.util.LruCache<String, ImageBitmap>(28 * 1024 * 1024) {
     override fun sizeOf(key: String, value: ImageBitmap): Int = value.width * value.height * 4
 }
+
+/** Drops the card pictures: the app's screens are gone (the wallpaper lives on in the same process) or memory is short. */
+fun trimThumbs(all: Boolean) { if (all) THUMBS.evictAll() else THUMBS.trimToSize(THUMBS.maxSize() / 2) }
 
 /** A card picture already in memory, or null. */
 fun cachedThumb(path: String?, targetW: Int): ImageBitmap? = if (path == null || path.startsWith("file:")) null else THUMBS.get("$path@$targetW")
@@ -941,19 +941,6 @@ private fun SkyPanel(state: AppState) {
                 Poster("thumbs/sky_${v.id}.jpg", v.name, state.character == 0 && state.variant == v.id, Color(v.accent1), Color(v.accent2), skyStyle = v.id) {
                     state.applyCharacter(0); state.applyVariant(v.id)
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun LoopsPanel(state: AppState) {
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Bottom) {
-        PanelTitle("Video loops", app.pulsify.engine.videoLoop(state.video)?.name ?: "")
-        Gap(4.dp)
-        LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            itemsIndexed(app.pulsify.engine.VIDEO_LOOPS) { _, v ->
-                Poster("thumbs/loop_${v.id}.jpg", v.name, state.video == v.id, Color(v.c1), Color(v.c2)) { state.applyVideo(v.id) }
             }
         }
     }

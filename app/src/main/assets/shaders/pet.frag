@@ -22,6 +22,11 @@ uniform vec2 uMood;            // happy (^^ lower lid), pupil scale
 uniform vec3 uFur;             // eyelid colour
 uniform vec3 uLash;
 uniform vec3 uLightDir;        // towards the key light (GL space)
+uniform vec3 uKeyCol;          // key light colour
+uniform vec3 uRimCol;          // rim light colour
+uniform vec3 uAmb;             // sky / ambient colour
+uniform vec3 uPtPos;           // point light (fireball, candle) in GL space
+uniform vec3 uPtCol;           // its colour (black = off)
 uniform float uDim;
 uniform float uGlow;
 uniform vec3 uScreenHalf;      // robot: half width, half height (model units), -
@@ -267,11 +272,16 @@ void main() {
     float wrap = clamp((dot(N, L) + 0.35) / 1.35, 0.0, 1.0);
     float fill = clamp(dot(N, normalize(vec3(-0.7, 0.2, 0.6))) * 0.5 + 0.5, 0.0, 1.0);
     float sky = N.y * 0.5 + 0.5;
-    vec3 light = vec3(1.0, 0.97, 0.92) * wrap * 0.86 + vec3(0.75, 0.82, 1.0) * fill * 0.26 + vec3(0.34, 0.33, 0.36) * sky;
+    vec3 light = uKeyCol * wrap * 0.86 + vec3(0.75, 0.82, 1.0) * fill * 0.26 + uAmb * sky;
+    if (dot(uPtCol, uPtCol) > 0.0) {
+        // a point light close to the body: soft wrap, falls off with distance
+        vec3 lp = uPtPos - vP; float dl = length(lp);
+        light += uPtCol * clamp((dot(N, lp / max(dl, 0.001)) + 0.25) / 1.25, 0.0, 1.0) / (1.0 + dl * dl * 9.0);
+    }
     float rim = smoothstep(0.55, 1.0, 1.0 - clamp(dot(N, normalize(V)), 0.0, 1.0)) * 0.7;
     vec3 H = normalize(L + normalize(V));
     float spec = pow(clamp(dot(N, H), 0.0, 1.0), mix(8.0, 90.0, gloss)) * mix(0.04, 0.9, gloss * gloss);
-    vec3 col = base * light + vec3(1.0, 0.93, 0.85) * rim * (0.28 + 0.5 * furK) + vec3(spec) * (1.0 - furK);
+    vec3 col = base * light + uRimCol * rim * (0.28 + 0.5 * furK) + vec3(spec) * (1.0 - furK);
     col += emit;
     col = mix(col, base * (0.75 + 0.35 * uGlow) + vec3(spec) * 0.6, eyeLit);   // eyes shine by themselves
     if (vCol.a > 0.2 && vCol.a < 0.5) col += (1.0 - shut) * base * vCol.r * (0.35 + 0.45 * uGlow) * vec3(1.0, 0.75, 0.45) + vec3(1.0, 0.45, 0.1) * vCol.r * 0.08 * uGlow;   // emissive (glowing eyes)

@@ -122,6 +122,8 @@ class MainActivity : ComponentActivity() {
                 i.getIntExtra("capture", 300), i.getIntExtra("capfps", 30), i.getStringExtra("capscript"))
             setContent {
                 app.pulsify.ui.LiveSky(Modifier.fillMaxSize(), renderScale = 1f, interactive = true, fpsCap = 0, onLoop = { loop ->
+                    // --es trick "fireball" [--ei trickAt 4]: plays a trick a few seconds in (checks and recordings)
+                    i.getStringExtra("trick")?.let { tr -> android.os.Handler(mainLooper).postDelayed({ loop.perform(tr) }, i.getIntExtra("trickAt", 4) * 1000L) }
                     if (demo) {
                         val h = android.os.Handler(mainLooper)
                         listOf(5 to "next", 13 to "next", 21 to "next", 33 to "prev", 41 to "wake", 47 to "unlock", 55 to "next", 63 to "next")

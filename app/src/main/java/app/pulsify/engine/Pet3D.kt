@@ -60,6 +60,16 @@ class Pet3D(private val context: Context) {
     /** Dual-quaternion skinning (models exported with flag 2): up to 60 bones, joints keep their volume. */
     var dq = false; private set
     private val dqBuf = FloatArray(MAX_BONES * 8)
+    /** How far above the model the sprite camera sits (rise over run); scenes with a higher camera raise it. */
+    var camSlope = 0.12f
+    /** Studio light (GL sprite space): key direction and colour, rim colour, ambient, and an optional point light
+     *  (a fireball, a candle) at [ptPos] in the sprite's GL space with colour [ptCol] (black = off). */
+    val lightDir = floatArrayOf(0.45f, 0.65f, 0.62f)
+    val keyCol = floatArrayOf(1f, .97f, .92f)
+    val rimCol = floatArrayOf(1f, .93f, .85f)
+    val ambCol = floatArrayOf(.34f, .33f, .36f)
+    val ptPos = FloatArray(3)
+    val ptCol = FloatArray(3)
     /** Eye mode 4 (glow face): grin centre line / half height, and how open the mouth is (1 = as painted). */
     val mouthCurve = floatArrayOf(0f, 0f, 1f, 0f)
     var mouthOpen = 1f
@@ -71,10 +81,11 @@ class Pet3D(private val context: Context) {
         prog = Gl.program(asset("shaders/pet.vert"), asset("shaders/pet.frag"))
         uni["uB"] = GLES20.glGetUniformLocation(prog, "uB[0]").let { if (it >= 0) it else GLES20.glGetUniformLocation(prog, "uB") }
         for (n in listOf("uVP", "uModel", "uTex", "uEyes", "uEyeMode", "uEyeL", "uEyeR", "uMood", "uIris", "uFace", "uFur", "uLash",
-            "uLightDir", "uDim", "uGlow", "uScreenHalf", "uNrm", "uHasNrm", "uBend", "uSquash", "uDQ", "uShell", "uMouth", "uMouthOpen", "uDither")) uni[n] = GLES20.glGetUniformLocation(prog, n)
+            "uLightDir", "uDim", "uGlow", "uScreenHalf", "uNrm", "uHasNrm", "uBend", "uSquash", "uDQ", "uShell", "uMouth", "uMouthOpen", "uDither",
+            "uKeyCol", "uRimCol", "uAmb", "uPtPos", "uPtCol")) uni[n] = GLES20.glGetUniformLocation(prog, n)
         for (n in listOf("aNrm", "aUv", "aEye", "aBone", "aWeight", "aCol", "aEye2")) uni[n] = GLES20.glGetAttribLocation(prog, n)
         fxProg = Gl.program(asset("shaders/kitfx.vert"), asset("shaders/kitfx.frag"))
-        for (n in listOf("uRect", "uRot", "uAspect", "uTex", "uMode", "uColor", "uCable")) fxUni[n] = GLES20.glGetUniformLocation(fxProg, n)
+        for (n in listOf("uRect", "uRot", "uAspect", "uTex", "uMode", "uColor", "uCable", "uParam")) fxUni[n] = GLES20.glGetUniformLocation(fxProg, n)
         val ids = IntArray(1)
         GLES20.glGenBuffers(1, ids, 0); quad = ids[0]
         val q = floatArrayOf(0f, 0f, 1f, 0f, 0f, 1f, 1f, 1f)
@@ -221,7 +232,7 @@ class Pet3D(private val context: Context) {
         System.arraycopy(tmp, 0, model, 0, 16)
         // camera: long lens from slightly above, like the 3D kitty
         val dist = 9f
-        Matrix.setLookAtM(tmp, 0, 0f, boxCz + dist * 0.12f, dist, 0f, boxCz, 0f, 0f, 1f, 0f)
+        Matrix.setLookAtM(tmp, 0, 0f, boxCz + dist * camSlope, dist, 0f, boxCz, 0f, 0f, 1f, 0f)
         val fov = deg(2f * atan(boxR / dist))
         Matrix.perspectiveM(tmp2, 0, fov, 1f, dist - boxR * 3f, dist + boxR * 3f)
         Matrix.multiplyMM(vp, 0, tmp2, 0, tmp, 0)
@@ -249,7 +260,12 @@ class Pet3D(private val context: Context) {
         GLES20.glUniform2f(uni["uFace"]!!, face, facePhase)
         GLES20.glUniform4fv(uni["uIris"]!!, 1, iris, 0)
         GLES20.glUniform3fv(uni["uFur"]!!, 1, fur, 0); GLES20.glUniform3fv(uni["uLash"]!!, 1, lash, 0)
-        GLES20.glUniform3f(uni["uLightDir"]!!, 0.45f, 0.65f, 0.62f)
+        GLES20.glUniform3fv(uni["uLightDir"]!!, 1, lightDir, 0)
+        uni["uKeyCol"]?.let { if (it >= 0) GLES20.glUniform3fv(it, 1, keyCol, 0) }
+        uni["uRimCol"]?.let { if (it >= 0) GLES20.glUniform3fv(it, 1, rimCol, 0) }
+        uni["uAmb"]?.let { if (it >= 0) GLES20.glUniform3fv(it, 1, ambCol, 0) }
+        uni["uPtPos"]?.let { if (it >= 0) GLES20.glUniform3fv(it, 1, ptPos, 0) }
+        uni["uPtCol"]?.let { if (it >= 0) GLES20.glUniform3fv(it, 1, ptCol, 0) }
         GLES20.glUniform1f(uni["uDim"]!!, dim); GLES20.glUniform1f(uni["uGlow"]!!, glow)
         GLES20.glUniform3f(uni["uScreenHalf"]!!, 0.244f, 0.142f, 0f)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0); GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tex)
@@ -309,6 +325,8 @@ class Pet3D(private val context: Context) {
         GLES20.glUniform4f(fxUni["uColor"]!!, r, g, b, a)
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
     }
+    /** Extra numbers for the next [quad] (fire: time, flicker; stage floor: camera angle, pulse...). */
+    fun param(a: Float, b: Float = 0f, c: Float = 0f, d: Float = 0f) { fxUni["uParam"]?.let { if (it >= 0) GLES20.glUniform4f(it, a, b, c, d) } }
     fun sprite(x: Float, y: Float, boxHalfUv: Float, rot: Float, alpha: Float) {
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0); GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, colTex)
         GLES20.glUniform1i(fxUni["uTex"]!!, 0)
@@ -328,6 +346,12 @@ class Pet3D(private val context: Context) {
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0); GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, t)
         GLES20.glUniform1i(fxUni["uTex"]!!, 0)
         quad(0f, x, y, hw, hh, 0f, 1f, 1f, 1f, alpha)
+    }
+    /** A model-space point (Blender units, z up) -> the sprite's GL space for the current [yaw] (pivot and lean 0). */
+    fun toGl(x: Float, y: Float, z: Float, out: FloatArray) {
+        val c = kotlin.math.cos(yaw); val s = kotlin.math.sin(yaw)
+        val gx = x; val gy = z; val gz = -y
+        out[0] = c * gx + s * gz; out[1] = gy; out[2] = -s * gx + c * gz
     }
     private val pv = FloatArray(4); private val pw = FloatArray(4)
     /** A model-space point (Blender units, z up) after the last [render] -> position inside the sprite, -1..1 each way. */

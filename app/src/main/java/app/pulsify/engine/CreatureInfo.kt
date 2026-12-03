@@ -15,8 +15,6 @@ const val USER_WORLD = 101
 const val BOT_ROOM_WORLD = 102
 /** Glowy's Aquarium look: its tanks are worlds AQUA_WORLD0 + tank index (the aquarium paints them itself). */
 const val AQUA_WORLD0 = 200
-/** Gromble (Reaper, Mischief): the 3D worlds drawn in code that turn with the camera, ORBIT_WORLD0 + index. */
-const val ORBIT_WORLD0 = 300
 
 /** Worlds the shared world painter draws (pictures, the old procedural paintings, the user's photo). */
 fun paintedWorld(world: Int): Boolean = (world in 0 until SOLID_WORLD) || world == USER_WORLD
@@ -82,38 +80,23 @@ val V_RIAD = EnvInfo("Riad Courtyard", 85, c1 = 0xFF2F6FD6.toInt(), c2 = 0xFFF2C
 val V_REEF = EnvInfo("Coral Reef", 86, c1 = 0xFF1FA6C7.toInt(), c2 = 0xFFFF8099.toInt())
 val V_TRENCH = EnvInfo("Deep Trench", 87, c1 = 0xFF04101F.toInt(), c2 = 0xFF4DE6FF.toInt())
 val V_MOSS = EnvInfo("Moss Garden", 88, c1 = 0xFF2E7D4F.toInt(), c2 = 0xFFD95B43.toInt())
-val V_VOLCANO = EnvInfo("Volcano Crater", 89, c1 = 0xFF4D0D0D.toInt(), c2 = 0xFFFF8C1A.toInt())
-val V_HAUNTED = EnvInfo("Haunted Courtyard", 90, c1 = 0xFF3D2E6B.toInt(), c2 = 0xFFFFBF4D.toInt())
-val V_CRYSTAL = EnvInfo("Crystal Cave", 91, c1 = 0xFF5C3D8C.toInt(), c2 = 0xFF2DD4BF.toInt())
 val V_LAB = EnvInfo("Robot Lab", 92, c1 = 0xFF0E2A33.toInt(), c2 = 0xFF2DD4BF.toInt())
-val V_ROOFTOP = EnvInfo("Sky Rooftop", 93, c1 = 0xFF1F2A44.toInt(), c2 = 0xFF59B8FF.toInt())
 val V_STATION = EnvInfo("Space Deck", 94, c1 = 0xFF0B1026.toInt(), c2 = 0xFF8A93AE.toInt())
-val V_POND = EnvInfo("Lily Pond", 95, c1 = 0xFF7ED957.toInt(), c2 = 0xFFFF9EC4.toInt())
-val V_FARM = EnvInfo("Farmyard", 96, c1 = 0xFFE8B04A.toInt(), c2 = 0xFFC0392B.toInt())
-val V_BLOSSOM = EnvInfo("Blossom Garden", 97, c1 = 0xFFFFB7D5.toInt(), c2 = 0xFF8C6CE6.toInt())
 
 /** A creature's worlds: its pictures (the ones that ship), then a plain colour and the user's own photo. */
 fun worldsOf(vararg pics: EnvInfo): List<EnvInfo> = pics.filter { it.world in PHOTO_READY } + PLAIN_ENV + PHOTO_ENV
 
 /**
- * The worlds offered for a creature in a given look. Glowy's Aquarium shows its tanks, Gromble adds its
- * code-drawn 3D worlds (they turn with the camera); every list ends with a plain colour and your photo.
+ * The worlds offered for a creature in a given look. Glowy's Aquarium shows its tanks; every list ends with a plain colour and your photo.
  */
 fun envsFor(info: CreatureInfo, style: Int): List<EnvInfo> = when {
     info.id == 5 && style == 3 -> AQUA_TANKS.mapIndexed { i, n -> EnvInfo(n, AQUA_WORLD0 + i, c1 = AQUA_TANK_COLORS[i * 2], c2 = AQUA_TANK_COLORS[i * 2 + 1]) } + PLAIN_ENV + PHOTO_ENV
-    // Gromble: the painted worlds (he stands on them, the camera turns him), then the 3D worlds that turn with the camera
-    // Gromble (Reaper, Mischief) lives on pure black now; his worlds will come back as super wallpapers
-    info.id == 6 -> listOf(PLAIN_ENV)
     else -> info.envs
 }
 
 private val AQUA_TANK_COLORS = intArrayOf(
     0xFF2E7D4F.toInt(), 0xFF8EE03B.toInt(), 0xFF1FA6C7.toInt(), 0xFFFF8099.toInt(), 0xFF0A1F4D.toInt(), 0xFF4DE6FF.toInt(),
     0xFF3A2410.toInt(), 0xFFD9A15A.toInt(), 0xFFE8E0D0.toInt(), 0xFF5FB04F.toInt(), 0xFF02050C.toInt(), 0xFF2D5BFF.toInt(),
-)
-private val ORBIT_ENV_COLORS = intArrayOf(
-    0xFF4D0D0D.toInt(), 0xFFFF8C1A.toInt(), 0xFF3D2E6B.toInt(), 0xFFFFBF4D.toInt(), 0xFF5C3D8C.toInt(), 0xFF2DD4BF.toInt(),
-    0xFF0E2A44.toInt(), 0xFF9DE6FF.toInt(), 0xFFFFB3D9.toInt(), 0xFF8EF2D0.toInt(),
 )
 
 /** New photo worlds first; the old low-horizon pictures only stay until at least two new ones are ready. */
@@ -176,36 +159,19 @@ val GLOWY_INFO = CreatureInfo(
     styles = listOf("Lantern", "Crimson Betta", "Clownfish", "Aquarium"),
 )
 
-val GROMBLE_INFO = CreatureInfo(
-    6, "Gromble", "Tries very hard to be evil. Fails adorably.",
-    "Finger far away: he growls. Finger close: he panics. Poke him three times. Hold him: secretly loves it.",
-    0xFFB380FF.toInt(), GROMBLE_COATS.map { CoatInfo(it.name, it.fur, it.horn) },
-    // the World tab adds the code-drawn 3D worlds after these (see envsFor)
-    worldsOf(V_VOLCANO, V_HAUNTED, V_CRYSTAL),
+/**
+ * Reaper (character id 6, once Gromble): a super wallpaper on a black mirror stage. He watches you, turns his
+ * head to your finger, walks or runs where you swipe, conjures a fireball with the battery level while
+ * charging and dances to music.
+ */
+val REAPER_INFO = CreatureInfo(
+    6, "Reaper", "", "",
+    0xFF9D4EDD.toInt(), listOf(CoatInfo("Night", 0xFF000000.toInt(), 0xFF9D4EDD.toInt())),
+    listOf(PLAIN_ENV),
     listOf(
-        TrickInfo("SpellCast", "Spell", ""), TrickInfo("Slash", "Slash (Reaper)", ""), TrickInfo("Kick", "Kick (Reaper)", ""),
-        TrickInfo("EvilLaugh", "Evil laugh (Mischief)", ""), TrickInfo("Spin", "Spin (Mischief)", ""), TrickInfo("Boo", "Boo! (Mischief)", ""),
-        TrickInfo("DanceNight", "Dance (Reaper)", ""), TrickInfo("DanceShimmy", "Dance (Mischief)", ""),
+        TrickInfo("fireball", "Fireball", ""), TrickInfo("SpellCast", "Spell", ""), TrickInfo("Slash", "Slash", ""),
+        TrickInfo("Kick", "Kick", ""), TrickInfo("dance", "Dance", ""), TrickInfo("come", "Come here", ""),
     ),
-    styles = listOf("Reaper", "Mischief"),
-)
-
-val NUTTY_INFO = CreatureInfo(
-    7, "Nutty", "Twitchy red squirrel. Always one second from panicking.",
-    "Tap: it freezes and puffs up. Drag: it hops after you. Hold: offer an acorn and watch it run off to bury it.",
-    0xFFF2AC6A.toInt(), NUTTY_COATS.map { CoatInfo(it.name, it.fur, it.light) },
-    worlds(listOf(W_FOREST, W_PARK, P_AUTUMN, P_PARK), listOf(
-        EnvInfo("Autumn Oak", 18, c1 = 0xFFE8A33A.toInt(), c2 = 0xFF6E4A30.toInt()),
-        EnvInfo("City Park", 19, c1 = 0xFF7EC8FF.toInt(), c2 = 0xFF5FB04F.toInt()),
-        EnvInfo("Snowy Pines", 20, c1 = 0xFFDDEBFF.toInt(), c2 = 0xFF2E6B5B.toInt()),
-    )),
-    listOf(
-        TrickInfo("nibble", "Nibble", "🌰"), TrickInfo("stash", "Bury a nut", "🕳️"), TrickInfo("lookout", "Lookout", "👀"),
-        TrickInfo("flick", "Tail flick", "🐿️"), TrickInfo("zoom", "Zoomies", "💨"), TrickInfo("catch", "Catch!", "🫴"),
-        TrickInfo("spin", "Spin", "🌀"), TrickInfo("scratch", "Scratch", "🦶"), TrickInfo("feed", "Give an acorn", "🎁"),
-        TrickInfo("drum", "Drum solo", "🥁"),
-    ),
-    styles = listOf("Acorn", "Nutmeg"),
 )
 
 val BOLT_INFO = CreatureInfo(
@@ -234,35 +200,7 @@ val GLOOP_INFO = CreatureInfo(
     ),
 )
 
-val SNOWY_INFO = CreatureInfo(
-    SNOWY_ID, "Snowy", "Fluffy duckling. Quacks at everything, dreams of flying.",
-    "Tap: quack-poke. Hold: cuddles. Drag to carry, fling to throw. Play music and it dances.",
-    0xFFFFB45C.toInt(), listOf(CoatInfo("Snow white", 0xFFF4F1EA.toInt(), 0xFFFF9A2E.toInt())),
-    worldsOf(V_POND, V_FARM, V_BLOSSOM),
-    listOf(
-        TrickInfo("quack", "Quack", "🦆"), TrickInfo("flap", "Flap", "🪽"), TrickInfo("fly", "Try to fly", "✈️"),
-        TrickInfo("crumbs", "Bread crumbs", "🍞"), TrickInfo("splash", "Puddle", "💦"),
-        TrickInfo("waddle", "Waddle", "🐾"), TrickInfo("sleep", "Nap", "💤"),
-    ),
-)
-
 const val COSMO_ID = 11
-const val LEO_ID = 12
-
-val LEO_INFO = CreatureInfo(
-    LEO_ID, "Leo", "Lion cub. Absolutely sure he is the king. His roar disagrees.",
-    "Tap: he jumps. Hold: purrs into your hand. Rub: rolls over for a belly rub. Hold the ground: a butterfly to stalk.",
-    0xFFFFB36B.toInt(), listOf(CoatInfo("Golden", 0xFFD9A15A.toInt(), 0xFF8A5A2B.toInt())),
-    worlds(listOf(W_SAVANNA, W_WATERHOLE, P_SAVANNA, P_WATERHOLE), listOf(
-        EnvInfo("Snow Day", 4, c1 = 0xFFDDEBFF.toInt(), c2 = 0xFF2E7D6B.toInt()),
-        EnvInfo("Cozy Room", 5, c1 = 0xFFE0A070.toInt(), c2 = 0xFF8E3A50.toInt()),
-    ), listOf(EnvInfo("Plain Colour", SOLID_WORLD, c1 = 0xFF000000.toInt(), c2 = 0xFF111111.toInt()))),
-    listOf(
-        TrickInfo("roar", "Roar!", "🦁"), TrickInfo("bigroar", "Real roar", "📢"), TrickInfo("pounce", "Pounce", "🐾"),
-        TrickInfo("ball", "Ball", "⚽"), TrickInfo("belly", "Belly rub", "🫶"), TrickInfo("groom", "Wash up", "✨"),
-        TrickInfo("beg", "Beg", "🙏"), TrickInfo("sleep", "Nap", "💤"),
-    ),
-)
 
 val COSMO_INFO = CreatureInfo(
     COSMO_ID, "Cosmo", "Little astronaut, drifting forever among the stars. He's fine with it.",
@@ -277,7 +215,7 @@ val COSMO_INFO = CreatureInfo(
     styles = listOf("Cosmo", "Free Fall"),
 )
 
-val CREATURES: List<CreatureInfo> by lazy { BASE_CREATURES.filter { it.id !in RETIRED_CREATURES } + KIWI_INFO + GLOWY_INFO + GROMBLE_INFO + BOLT_INFO + GLOOP_INFO + COSMO_INFO + DROP_INFO }
+val CREATURES: List<CreatureInfo> by lazy { BASE_CREATURES.filter { it.id !in RETIRED_CREATURES } + KIWI_INFO + GLOWY_INFO + REAPER_INFO + BOLT_INFO + GLOOP_INFO + COSMO_INFO + DROP_INFO }
 
 /** Droppy: a living drop of liquid, as big as the battery is full. Looks = liquids, coats = faces. */
 val DROP_INFO = CreatureInfo(
@@ -294,7 +232,7 @@ val DROP_INFO = CreatureInfo(
 )
 
 /** Creatures that can also live in a home-screen widget (the 2D friends). */
-val BUDDY_CREATURES: List<CreatureInfo> by lazy { CREATURES.filter { it.id != SNOWY_ID && it.id != COSMO_ID && it.id != LEO_ID && it.id != 6 } }
+val BUDDY_CREATURES: List<CreatureInfo> by lazy { CREATURES.filter { it.id != COSMO_ID && it.id != 6 } }
 
 private val BASE_CREATURES = listOf(
     CreatureInfo(
@@ -305,17 +243,6 @@ private val BASE_CREATURES = listOf(
         listOf(TrickInfo("hello", "Say hi", "👋"), TrickInfo("bubble", "Blow a bubble", "🫧"), TrickInfo("star", "Catch a star", "⭐"), TrickInfo("party", "Party", "🎉"), TrickInfo("wobble", "Wobble", "🍮"), TrickInfo("giggle", "Giggle", "😆"), TrickInfo("stretch", "Big stretch", "🙆"),
             TrickInfo("shy", "Shy (Peachy)", "🙈"), TrickInfo("love", "Love (Peachy)", "💗"), TrickInfo("sleepy", "Sleepy (Peachy)", "💤"), TrickInfo("tumble", "Tumble (Peachy)", "🌀"), TrickInfo("notify", "Notification (Peachy)", "🔔")),
         styles = listOf("Jelly Bean", "Peachy"),
-    ),
-    CreatureInfo(
-        2, "Kalboob", "Golden pup. Will fetch anything.",
-        "Pet Kalboob. Hold for belly rubs. Hold the ground to throw a ball.",
-        0xFFFFC46B.toInt(), PUP_COATS.map { CoatInfo(it.name, it.fur, it.collar) },
-        worlds(listOf(W_SNOWYARD, W_GARDEN, P_BACKYARD, P_SNOWCABIN), listOf(
-            EnvInfo("Snow Day", 4, c1 = 0xFFDDEBFF.toInt(), c2 = 0xFF2E7D6B.toInt()),
-            EnvInfo("Cozy Room", 5, c1 = 0xFFE0A070.toInt(), c2 = 0xFF8E3A50.toInt()),
-        )),
-        listOf(TrickInfo("fetch", "Fetch", "🎾"), TrickInfo("paw", "Give paw", "🐾"), TrickInfo("belly", "Belly rub", "🫶"), TrickInfo("dig", "Dig", "🕳️"), TrickInfo("howl", "Howl", "🌕"), TrickInfo("zoomies", "Zoomies", "💨"), TrickInfo("yawn", "Yawn", "🥱"),
-            TrickInfo("scratch", "Scratch", "🦶"), TrickInfo("bow", "Play bow", "🙇"), TrickInfo("bark", "Bark", "🐶"), TrickInfo("sniff", "Sniff", "👃")),
     ),
 )
 

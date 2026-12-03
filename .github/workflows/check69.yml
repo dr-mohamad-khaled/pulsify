@@ -23,12 +23,15 @@ jobs:
           gradle-version: "8.11.1"
       - name: Build debug APK
         run: |
-          gradle :app:assembleDebug --no-daemon
+          gradle :app:assembleDebug :app:assembleRelease --no-daemon
           cp app/build/outputs/apk/debug/app-debug.apk pulsify-v3.apk
+          cp app/build/outputs/apk/release/app-release.apk pulsify-v3-release.apk
       - uses: actions/upload-artifact@v4
         with:
           name: screenpals-6.9-apk
-          path: pulsify-v3.apk
+          path: |
+            pulsify-v3.apk
+            pulsify-v3-release.apk
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -44,7 +47,7 @@ jobs:
           ram-size: 4096M
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: bash ci/check69.sh
+          script: bash ci/check70.sh
       - name: Push results to a branch
         if: always()
         run: |

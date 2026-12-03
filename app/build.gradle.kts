@@ -13,8 +13,8 @@ android {
         applicationId = "app.pulsify.v3"
         minSdk = 26
         targetSdk = 35
-        versionCode = 696
-        versionName = "6.9.6"
+        versionCode = 700
+        versionName = "7.0.0"
     }
 
     // A fixed test key, so every build from GitHub installs as an update over the last one.
@@ -41,7 +41,6 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true; buildConfig = true }
-    androidResources { noCompress += listOf("mp4") }
     testOptions { unitTests.isIncludeAndroidResources = true }
 }
 
@@ -57,7 +56,6 @@ dependencies {
     implementation("androidx.compose.animation:animation")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-core")
-    implementation("androidx.media3:media3-exoplayer:1.4.1")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.14.1")
     testImplementation(bom)

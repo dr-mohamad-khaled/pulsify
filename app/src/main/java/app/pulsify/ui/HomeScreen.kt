@@ -127,7 +127,7 @@ fun HomeScreen(state: AppState, onOpenStudio: () -> Unit, onSettings: () -> Unit
         }
         item(key = "creatures") {
             // one card per look: a creature with several looks gets a card for each, so every one shows
-            Shelf("Creatures", "${cards.size} friends who live on your home screen", Modifier.enter(3)) {
+            Shelf("Creatures", Modifier.enter(3)) {
                 items(cards) { (cr, i, n) ->
                     val own = "creature_${cr.id}_$i.jpg"
                     PosterCard(
@@ -138,13 +138,10 @@ fun HomeScreen(state: AppState, onOpenStudio: () -> Unit, onSettings: () -> Unit
             }
         }
         // the fish (Deep Sea) and the astronauts (Lost in Space) get shelves of their own
-        for ((id, title, pitch) in listOf(
-            Triple(5, "Deep Sea", "Anglerfish, betta, clownfish and a whole aquarium. They follow your finger."),
-            Triple(app.pulsify.engine.COSMO_ID, "Lost in Space", "Astronauts adrift among the stars. Tap them, fling them, swipe them to the next page."),
-        )) {
+        for ((id, title) in listOf(5 to "Deep Sea", app.pulsify.engine.COSMO_ID to "Lost in Space")) {
             val cr = app.pulsify.engine.creatureInfo(id) ?: continue
             item(key = "own_$id") {
-                Shelf(title, pitch, Modifier.enter(3)) {
+                Shelf(title, Modifier.enter(3)) {
                     itemsIndexed(cr.styles.ifEmpty { listOf(cr.name) }) { i, n ->
                         PosterCard("thumbs/creature_${cr.id}_$i.jpg", n, cr.line, Color(cr.accent), live = state.isActive(cr.id, i)) {
                             state.applyCharacter(cr.id); state.applyStyle(i); onOpenStudio()
@@ -156,7 +153,7 @@ fun HomeScreen(state: AppState, onOpenStudio: () -> Unit, onSettings: () -> Unit
         item(key = "s155") {
             // Droppy: one card per liquid
             val dr = app.pulsify.engine.DROP_INFO
-            Shelf("Droppy", "A living drop as big as your battery. Fling it, watch it pull itself together.", Modifier.enter(3)) {
+            Shelf("Droppy", Modifier.enter(3)) {
                 itemsIndexed(dr.styles) { i, n ->
                     PosterCard(
                         "thumbs/creature_${dr.id}_$i.jpg", n, dr.line, Color(DROP_CARD_COLORS[i % DROP_CARD_COLORS.size]),
@@ -168,7 +165,7 @@ fun HomeScreen(state: AppState, onOpenStudio: () -> Unit, onSettings: () -> Unit
         item(key = "s167") {
             // the five LED-face robots get a shelf of their own
             val bolt = app.pulsify.engine.BOLT_INFO
-            Shelf("Bots", "Five little robots with LED faces. Tap, poke, pick one up.", Modifier.enter(3)) {
+            Shelf("Bots", Modifier.enter(3)) {
                 itemsIndexed(bolt.styles) { i, n ->
                     PosterCard(
                         "thumbs/creature_8_$i.jpg", n, bolt.line, Color(app.pulsify.engine.BOT_LOOKS[i].eye),
@@ -178,11 +175,11 @@ fun HomeScreen(state: AppState, onOpenStudio: () -> Unit, onSettings: () -> Unit
             }
         }
         // Super wallpapers: one shelf per group (pharaohs, birds, planets)
-        for ((group, pitch) in app.pulsify.engine.STATUE_GROUPS) {
+        for ((group, _) in app.pulsify.engine.STATUE_GROUPS) {
             val looks = app.pulsify.engine.STATUE_LOOKS.withIndex().filter { it.value.group == group && !it.value.hidden }
             if (looks.isEmpty()) continue
             item(key = "statues_$group") {
-                Shelf(group, pitch, Modifier.enter(4)) {
+                Shelf(group, Modifier.enter(4)) {
                     items(looks) { (i, l) ->
                         PosterCard(
                             "thumbs/statue_$i.jpg", l.name, "", Color(0xFFFFB36B),
@@ -193,18 +190,17 @@ fun HomeScreen(state: AppState, onOpenStudio: () -> Unit, onSettings: () -> Unit
             }
         }
         item(key = "night_stage") {
-            // Reaper and Mischief: super wallpapers on a black mirror floor
-            val g = app.pulsify.engine.GROMBLE_INFO
-            Shelf("Night Stage", "Alone on a black mirror. They dance to your music and turn as you swipe.", Modifier.enter(4)) {
-                itemsIndexed(g.styles) { i, n ->
-                    PosterCard("thumbs/creature_6_$i.jpg", n, "", Color(if (i == 0) 0xFF9D4EDD else 0xFFFFB36B), live = state.isActive(6, i)) {
-                        state.applyCharacter(6); state.applyStyle(i); onOpenStudio()
+            // Reaper: a super wallpaper on a black mirror stage
+            Shelf("Night Stage", Modifier.enter(4)) {
+                item {
+                    PosterCard("thumbs/creature_6_0.jpg", "Reaper", "", Color(0xFF9D4EDD), live = state.isActive(6)) {
+                        state.applyCharacter(6); state.applyStyle(0); onOpenStudio()
                     }
                 }
             }
         }
         item(key = "s194") {
-            Shelf("Phantoms", "Grins in the dark. Only the eyes and teeth light up.", Modifier.enter(4)) {
+            Shelf("Phantoms", Modifier.enter(4)) {
                 itemsIndexed(app.pulsify.engine.SHADOW_LOOKS) { i, l ->
                     PosterCard(
                         "thumbs/shadow_$i.jpg", l.name, "Touch it. Poke an eye. Leave it alone…", Color(l.line),
@@ -213,11 +209,8 @@ fun HomeScreen(state: AppState, onOpenStudio: () -> Unit, onSettings: () -> Unit
                 }
             }
         }
-        for ((group, pitch) in listOf(
-            "Liquids" to "Thick, slow liquids. Every touch sends a few rings that roll off the screen.",
-            "Fireworks" to "A calm show on its own. Drag your finger and launch your own across the sky.",
-        )) item(key = "sky_$group") {
-            Shelf(group, pitch, Modifier.enter(5)) {
+        for (group in listOf("Liquids", "Fireworks")) item(key = "sky_$group") {
+            Shelf(group, Modifier.enter(5)) {
                 items(SKY_VARIANTS.filter { !it.hidden && it.group == group }) { v ->
                     PosterCard(
                         "thumbs/sky_${v.id}.jpg", v.name, v.tagline, Color(v.accent1),
@@ -267,7 +260,7 @@ private fun Greeting(modifier: Modifier) {
     val today = LocalDate.now()
     val date = today.dayOfWeek.getDisplayName(JTextStyle.FULL, Locale.ENGLISH) + ", " + today.month.getDisplayName(JTextStyle.FULL, Locale.ENGLISH) + " " + today.dayOfMonth
     Column(modifier) {
-        Text(hello, style = T.hero, color = c.text)
+        NeonText(hello, T.hero, Neon(Color(0xFFFFFFFF), Color(0xFFCDB4FF), Color(0xFFFFB36B)), glow = 0.55f)
         Gap(8.dp)
         Text(date + (if (charging) ", charging at " else ", battery at ") + "${(battery * 100).toInt()}%", style = T.body, color = c.sub)
     }
@@ -297,10 +290,8 @@ private fun Hero(state: AppState, onOpenStudio: () -> Unit, onLoop: (GlLoop) -> 
                 .padding(start = 22.dp, end = 18.dp, top = 70.dp, bottom = 20.dp),
         ) {
             AnimatedContent(state.displayName, transitionSpec = { (fadeIn() + androidx.compose.animation.slideInVertically { it / 3 }) togetherWith fadeOut() }, label = "name") { name ->
-                Text(name, style = T.display.copy(fontSize = 46.sp, lineHeight = 46.sp), color = c.text)
+                NeonText(name, T.display.copy(fontSize = 46.sp, lineHeight = 46.sp), neonFor(name), glow = 0.9f)
             }
-            Gap(6.dp)
-            Text(app.pulsify.engine.videoLoop(state.video)?.line ?: moodLine(state.character), style = T.body, color = Color.White.copy(alpha = 0.78f), maxLines = 2, overflow = TextOverflow.Ellipsis)
             Gap(18.dp)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 GlowButton("Customize", Modifier.weight(1f), onClick = onOpenStudio)
@@ -317,16 +308,11 @@ private fun Hero(state: AppState, onOpenStudio: () -> Unit, onLoop: (GlLoop) -> 
     }
 }
 
-/** A titled horizontal shelf. */
+/** A titled horizontal shelf: a neon headline, no copy under it. */
 @Composable
-private fun Shelf(title: String, line: String, modifier: Modifier, content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) {
-    val c = LocalPulse.current
+private fun Shelf(title: String, modifier: Modifier, content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) {
     Column(modifier) {
-        Column(Modifier.padding(horizontal = 22.dp)) {
-            Text(title, style = T.title, color = c.text)
-            Gap(3.dp)
-            Text(line, style = T.small, color = c.sub)
-        }
+        ShelfTitle(title, Modifier.padding(horizontal = 22.dp))
         Gap(14.dp)
         LazyRow(state = HomeScroll.row(title), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), content = content)
         Gap(34.dp)
@@ -370,109 +356,6 @@ private fun PosterCard(asset: String?, name: String, line: String, tint: Color, 
         }
     }
 }
-
-private fun moodLine(character: Int): String {
-    val d = Pulse.device
-    if (character == 2) return when {
-        d.charging -> "Charging. Kalboob is licking his glowing bone. Try taking it."
-        d.batteryLevel < 0.15f -> "Low battery. Kalboob is lying down with sad eyes."
-        else -> when (DeviceState.moodNow()) {
-            Mood.MORNING -> "Kalboob is stretching. Walk time?"
-            Mood.DAY -> "Kalboob wants to play. Throw the ball."
-            Mood.EVENING -> "Kalboob is chilling. Belly rubs welcome."
-            Mood.NIGHT -> "Shh. Kalboob is dreaming about squirrels."
-        }
-    }
-    if (character == 5) return when {
-        d.charging -> "Charging. Glowy's lure turned into a little light bulb."
-        d.batteryLevel < 0.15f -> "Low battery. Glowy's light is flickering."
-        else -> when (DeviceState.moodNow()) {
-            Mood.NIGHT -> "Glowy is asleep, glowing softly in the dark."
-            else -> "Glowy is drifting around. Wiggle a finger for the lure."
-        }
-    }
-    if (character == 6) return when {
-        d.charging -> "Charging. Gromble is hugging a jar of lightning."
-        d.batteryLevel < 0.15f -> "Low battery. Gromble has fainted dramatically."
-        else -> when (DeviceState.moodNow()) {
-            Mood.NIGHT -> "Gromble is asleep with a teddy he says isn't his."
-            else -> "Gromble is plotting something. It will not work."
-        }
-    }
-    if (character == 7) return when {
-        d.charging -> "Charging. Nutty is hugging a glowing acorn and nibbling it."
-        d.batteryLevel < 0.15f -> "Low battery. Nutty is guarding its very last acorn."
-        else -> when (DeviceState.moodNow()) {
-            Mood.NIGHT -> "Nutty is curled up asleep under its own tail."
-            else -> "Nutty is busy burying things it will forget about."
-        }
-    }
-    if (character == 8) return when {
-        d.charging -> "Charging. Bolt plugged itself into the wall."
-        d.batteryLevel < 0.15f -> "Low battery. Bolt's screen is flickering."
-        else -> when (DeviceState.moodNow()) {
-            Mood.NIGHT -> "Bolt is in sleep mode. Screensaver on."
-            else -> "Bolt is rolling around. Hold a finger near it."
-        }
-    }
-    if (character == 10) return when {
-        d.charging -> "Charging. Snowy is flapping with excitement."
-        d.batteryLevel < 0.15f -> "Low battery. Snowy is a sleepy little puff."
-        else -> when (DeviceState.moodNow()) {
-            Mood.NIGHT -> "Snowy is asleep. Tiny duck snores."
-            else -> "Snowy is quacking at things. Tap it and watch it quack back."
-        }
-    }
-    if (character == 9) return when {
-        d.charging -> "Charging. The gang is passing a hot battery around."
-        d.batteryLevel < 0.15f -> "Low battery. The gang is melting a little."
-        else -> when (DeviceState.moodNow()) {
-            Mood.NIGHT -> "The gang is asleep in a jelly pile."
-            else -> "The gang is up to something. Fling one."
-        }
-    }
-    if (character == 4) return when {
-        d.charging -> "Charging. Kiwi is nibbling a glowing millet spray."
-        d.batteryLevel < 0.15f -> "Low battery. Kiwi is fluffed up and squawking about it."
-        else -> when (DeviceState.moodNow()) {
-            Mood.MORNING -> "Kiwi is up early and very loud about it."
-            Mood.DAY -> "Kiwi wants to talk. Teach it a word."
-            Mood.EVENING -> "Kiwi is preening for the evening."
-            Mood.NIGHT -> "Kiwi is asleep on one leg. Shh."
-        }
-    }
-    if (character == 3) return when {
-        d.charging -> "Charging. Kitty is napping on a warm pad."
-        d.batteryLevel < 0.15f -> "Low battery. Kitty is in power-saving loaf mode."
-        else -> when (DeviceState.moodNow()) {
-            Mood.MORNING -> "Kitty is stretching. Breakfast was 5 minutes late."
-            Mood.DAY -> "Kitty is pretending not to watch you. Drag a finger."
-            Mood.EVENING -> "Kitty is in a loaf. Do not disturb (please disturb)."
-            Mood.NIGHT -> "Kitty's eyes are glowing. It sees everything."
-        }
-    }
-    if (character == 1) return when {
-        d.charging -> "Charging. Mochi is sipping its battery juice."
-        d.batteryLevel < 0.15f -> "Low battery. Mochi is running on fumes."
-        else -> when (DeviceState.moodNow()) {
-            Mood.MORNING -> "Mochi is waking up with a big stretch."
-            Mood.DAY -> "Mochi is bored. Go poke it."
-            Mood.EVENING -> "Mochi is winding down for the evening."
-            Mood.NIGHT -> "Shh. Mochi is asleep."
-        }
-    }
-    return when {
-        d.charging -> "Charging. The horizon glows with your battery."
-        d.batteryLevel < 0.15f -> "Low battery. The stars are dimming to save power."
-        else -> when (DeviceState.moodNow()) {
-            Mood.MORNING -> "Morning light is creeping in."
-            Mood.DAY -> "Clear sky. Try catching a shooting star."
-            Mood.EVENING -> "Evening. The stars are coming out."
-            Mood.NIGHT -> "The sky is half asleep. Shooting stars fall more often now."
-        }
-    }
-}
-
 
 @Composable
 private fun CrashCard() {

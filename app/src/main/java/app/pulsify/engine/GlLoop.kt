@@ -56,22 +56,18 @@ class GlLoop(
     private var loadedCreature: Creature? = null
     private var rw = 0; private var rh = 0
     val mochi = MochiScene(context)
-    /** The 2D cast (Canvas creatures): Kalboob, Snowy, Sunny (Kiwi's 2D look), Acorn (Nutty's 2D look). */
-    val duck: Creature = ToonScene(DuckArtKind, context) { it }
+    /** Kiwi, the 2D parrot puppet. */
     val kiwi: Creature = ToonScene(ParrotArtKind, context) { it }
     val glowy = GlowyScene(context)
     val gloop = GloopScene(context)
-    /** The Meshy 3D pets (Snowball the kitten, Honey the pup, Nimbus the robot, Snowy the duckling). */
-    val pet3d = Pet3DScene(context)
     /** Cosmo, the astronaut falling forever through space. */
     val astro = AstroScene(context)
     /** Crimson, the real 3D betta (Glowy's 3D look). */
     val fish = FishScene(context)
     /** Glowy's 'Aquarium' look: a whole tank of 2D fish the user picks. */
     val aquarium = AquariumScene(context)
-    private val stage = StageScene(context)
-    /** Gromble's 3D looks (Reaper, Mischief): a home-screen orbit creature in a world drawn in code. */
-    val orbit = OrbitScene(context)
+    /** Reaper: a super wallpaper on a black mirror stage. */
+    private val reaper = ReaperScene(context)
     /** Mochi's 'Peachy' look: a squishy 2D peach bear drawn with Canvas. */
     val peachy = PeachyScene()
     /** The Shadows section: grins in the dark. */
@@ -84,19 +80,16 @@ class GlLoop(
     val drop = DropScene()
     /** By character id - 1 (Kitty, id 3, is retired; Bolt, id 8, is the robots in [bots]). */
     private val creatures: List<Creature?> = listOf(mochi, null, null, kiwi, glowy, null, null, null, gloop)
-    private val allCreatures: List<Creature> = creatures.filterNotNull() + pet3d + astro + fish + aquarium + orbit + stage + peachy + shadow + bots + statue + duck + drop
+    private val allCreatures: List<Creature> = creatures.filterNotNull() + astro + fish + aquarium + reaper + peachy + shadow + bots + statue + drop
     /** The creature this frame wants: by character id, and for Kitty by style (1.. = 3D shapes). */
     private fun pick(): Creature? {
         if (input.character == 8) { bots.look = BOT_LOOKS[input.style.coerceIn(0, BOT_LOOKS.size - 1)]; return bots }
         if (input.character == STATUE_ID) { statue.baseLook = STATUE_LOOKS[input.style.coerceIn(0, STATUE_LOOKS.size - 1)].let { l -> if (l.hidden) STATUE_LOOKS.first { it.name == "Budgie" } else l }; statue.pose = input.coat; return statue }
         if (input.character == SHADOW_ID) { shadow.look = SHADOW_LOOKS[input.style.coerceIn(0, SHADOW_LOOKS.size - 1)]; return shadow }
         if (input.character == 1 && input.style == 1) return peachy
-        // Gromble is only its 3D looks now: 0 Reaper, 1 Mischief (2 = Mischief as saved by older versions)
-        // Reaper and Mischief: super wallpapers on a black mirror floor
-        if (input.character == 6) { stage.who = if (input.style >= 1) 1 else 0; return stage }
-        if (input.character == SNOWY_ID) return duck
+        // Reaper (character 6): a super wallpaper on a black mirror stage (Mischief is gone; old picks show Reaper)
+        if (input.character == 6) return reaper
         if (input.character == DROP_ID) return drop
-        petSpeciesFor(input.character, input.style, input.coat)?.let { pet3d.species = it; return pet3d }
         if (input.character == COSMO_ID) return astro
         if (input.character == 5 && input.style == 3) return aquarium
         if (input.character == 5 && input.style > 0) { fish.model = if (input.style == 2) "clown" else "betta"; return fish }
@@ -107,8 +100,7 @@ class GlLoop(
         set(v) { field = v; scene.listener = v; allCreatures.forEach { it.listener = v } }
     /** The creature for character id 1, 2, ... (0 = sky only). */
     private val active: Creature? get() = pick()?.takeIf { it in okCreatures && it === loadedCreature }
-    private val worldOn: Boolean get() = paintedWorld(input.world) && input.video < 0 && worldState == 1
-    private val video = VideoScene(context)
+    private val worldOn: Boolean get() = paintedWorld(input.world) && worldState == 1
     val input = SceneInput()
     /** Frame-rate cap from Settings: 60, 40 or 30 (30 also idles at 20). */
     @Volatile var maxFps = 60
@@ -148,6 +140,7 @@ class GlLoop(
     private var maxScale = 1f
     private var minScale = 0.5f
     private var surfW = 1; private var surfH = 1
+    private val surfQ = IntArray(1)
     private var fbo = 0; private var fboTex = 0; private var fbW = 0; private var fbH = 0
     private var blitProg = 0; private var blitVbo = 0; private var blitTexLoc = -1
     private var workAvgNs = 0f
@@ -283,7 +276,6 @@ class GlLoop(
         if (skyOk) scene.onSurfaceChanged(width, height)
         if (worldState == 1) safeInit("world size") { world.onSurfaceChanged(width, height) }
         loadedCreature?.takeIf { it in okCreatures }?.onSurfaceChanged(width, height)
-        video.onSurfaceChanged(width, height)
     }
 
     /** Only on the home screen (the wallpaper service turns it on): in-app previews have their own UI swipes. */
@@ -328,9 +320,6 @@ class GlLoop(
             n++
         }
         if (feed != null && !feed.hidden) for (sl in feed.slots()) if (sl.placed) add(sl.page.toFloat(), sl.l, sl.t, sl.r, sl.b, sl.widgetId)
-        val u = KittyLedges.user
-        var i = 0
-        while (i + 4 < u.size) { add(u[i], u[i + 1], u[i + 2], u[i + 3], u[i + 4], 1_000_000 + i / 5); i += 5 }
         input.ledgeCount = n
     }
 
@@ -383,15 +372,15 @@ class GlLoop(
     }
 
     private fun ensureParts() {
-        val wantWorld = paintedWorld(input.world) && input.video < 0
-        val wantSky = input.world < 0 && input.video < 0
+        val wantWorld = paintedWorld(input.world)
+        val wantSky = input.world < 0
         if (wantSky && skyState == 0) {
             skyState = if (safeInit("sky") { scene.onSurfaceCreated(); if (rw > 0) scene.onSurfaceChanged(rw, rh) }) 1 else -1
         } else if (!wantSky && skyState == 1) { scene.release(); skyState = 0 }
         if (wantWorld && worldState == 0) {
             worldState = if (safeInit("world") { world.onSurfaceCreated(); if (rw > 0) world.onSurfaceChanged(rw, rh) }) 1 else -1
         } else if (!wantWorld && worldState == 1) { world.release(); worldState = 0 }
-        val want = if (input.video >= 0 || !showMainCreature) null else pick()
+        val want = if (!showMainCreature) null else pick()
         if (want !== loadedCreature) {
             loadedCreature?.let { if (it in okCreatures) { it.release(); okCreatures.remove(it) } }
             loadedCreature = want
@@ -400,7 +389,6 @@ class GlLoop(
                 else badCreatures += want
             }
         }
-        video.ensure(input.video)
     }
 
     private inline fun safeInit(what: String, block: () -> Unit): Boolean = try {
@@ -426,7 +414,6 @@ class GlLoop(
         handler.post {
             if (run == running) return@post
             running = run
-            video.setPlaying(run)
             val c = choreographer ?: return@post
             if (run) {
                 lastFrameNs = 0L; lastVsyncNs = 0L; vsyncsSinceRender = 0
@@ -466,6 +453,9 @@ class GlLoop(
     // Touch, in normalised screen coordinates (0..1, y down).
     // The creature gets first look at every touch; what it doesn't use goes to the sky.
     private var creatureOwnsGesture = false
+    /** The world and sky only answer touches when they are the wallpaper (liquids, fireworks). Under a creature,
+     *  a touch it doesn't use leaves no mark: the rings and flashes under the finger looked like a bug there. */
+    private val backdropTouches: Boolean get() = active == null || !showMainCreature
     // Finger swipes: a fallback for launchers that don't report page offsets (many don't).
     private var swDownX = 0f; private var swDownY = 0f; private var swLastX = 0f; private var swLastY = 0f
     private var swDownAt = 0L; private var lastOffsetMoveAt = 0L; private var lastPagePosSeen = 0f
@@ -475,25 +465,25 @@ class GlLoop(
         touching = true
         swDownX = nx; swDownY = ny; swLastX = nx; swLastY = ny; swDownAt = System.currentTimeMillis()
         creatureOwnsGesture = active?.touchDown(nx, ny) == true
-        if (!creatureOwnsGesture) { if (worldOn) world.touch(nx, ny) else if (skyOk) scene.touchDown(nx, ny) }
+        if (!creatureOwnsGesture && backdropTouches) { if (worldOn) world.touch(nx, ny) else if (skyOk) scene.touchDown(nx, ny) }
     }
     fun touchMove(nx: Float, ny: Float) = postSafe {
         swLastX = nx; swLastY = ny
         active?.touchMove(nx, ny)
-        if (!creatureOwnsGesture && !worldOn && skyOk) scene.touchMove(nx, ny)
+        if (!creatureOwnsGesture && backdropTouches && !worldOn && skyOk) scene.touchMove(nx, ny)
     }
     fun touchUp() = postSafe {
         touching = false
         fingerSwipe()
         active?.touchUp()
-        if (!creatureOwnsGesture && !worldOn && skyOk) scene.touchUp()
+        if (!creatureOwnsGesture && backdropTouches && !worldOn && skyOk) scene.touchUp()
         creatureOwnsGesture = false
     }
     fun tap(nx: Float, ny: Float) = postSafe {
-        if (active?.tapAt(nx, ny) != true) { if (worldOn) world.touch(nx, ny) else if (skyOk) scene.tapAt(nx, ny) }
+        if (active?.tapAt(nx, ny) != true && backdropTouches) { if (worldOn) world.touch(nx, ny) else if (skyOk) scene.tapAt(nx, ny) }
     }
     fun longPress(nx: Float, ny: Float) = postSafe {
-        if (active?.longPressAt(nx, ny) != true) { if (worldOn) world.touch(nx, ny) else if (skyOk) scene.longPressAt(nx, ny) }
+        if (active?.longPressAt(nx, ny) != true && backdropTouches) { if (worldOn) world.touch(nx, ny) else if (skyOk) scene.longPressAt(nx, ny) }
     }
     fun setBottomInset(f: Float) = postSafe { allCreatures.forEach { it.bottomInset = f } }
     fun perform(trick: String) = postSafe { active?.perform(trick) }
@@ -515,7 +505,6 @@ class GlLoop(
                     if (skyState == 1) scene.release()
                     if (worldState == 1) world.release()
                     okCreatures.forEach { it.release() }; okCreatures.clear(); loadedCreature = null
-                    video.release()
                     buddies.release()
                     releaseTarget()
                     if (blitProg != 0) GLES20.glDeleteProgram(blitProg)
@@ -562,9 +551,6 @@ class GlLoop(
         lastVsyncNs = now
         vsyncsSinceRender++
 
-        // Video loops draw exactly when the decoder has a new frame (24/30 fps, no judder).
-        // (At least 4 times a second anyway, so a change of wallpaper is noticed.)
-        if (input.video >= 0 && !video.wantsFrame && lastFrameNs != 0L && now - lastFrameNs < 250_000_000L) return
         val audioActive = input.audio.source != AudioFrame.Source.NONE
         val busy = (if (worldOn) world.busy else scene.busy) || active?.busy == true || buddies.busy || abs(lag) > 0.001f || abs(pageVel) > 0.05f
         // Frame budget: full rate while anything moves fast, a steady lower rate when calm.
@@ -577,7 +563,7 @@ class GlLoop(
         // Render on a fixed whole number of vsyncs so the rhythm is even.
         val hz = 1e9f / vsyncNs
         val every = if (targetFps >= 60) maxOf(1, (hz / 60f + 0.15f).toInt()) else maxOf(1, Math.round(hz / targetFps))
-        if (!FrameCapture.on && input.video < 0 && lastFrameNs != 0L && vsyncsSinceRender < every) return
+        if (!FrameCapture.on && lastFrameNs != 0L && vsyncsSinceRender < every) return
         vsyncsSinceRender = 0
         // frame capture (debug): a fixed step per frame, so the saved video plays at true speed
         val dt = if (FrameCapture.on) 1f / FrameCapture.fps else if (lastFrameNs == 0L) 1f / 60f else min(0.05f, (now - lastFrameNs) / 1e9f)
@@ -587,7 +573,7 @@ class GlLoop(
         // The surface's real size wins over what we were told: a resize that got lost (a page transition, a
         // folding or very large screen) left part of the screen black (bars at the sides, a world in the bottom half).
         run {
-            val q = IntArray(1)
+            val q = surfQ
             if (EGL14.eglQuerySurface(display, eglSurface, EGL14.EGL_WIDTH, q, 0)) {
                 val qw = q[0]
                 if (EGL14.eglQuerySurface(display, eglSurface, EGL14.EGL_HEIGHT, q, 0) && qw > 0 && q[0] > 0 && (qw != surfW || q[0] != surfH)) {
@@ -598,22 +584,17 @@ class GlLoop(
         val t0 = System.nanoTime()
         provideInput(input, dt)
         ensureParts()
-        // Video is drawn straight to the screen at full sharpness (sampling it costs almost nothing).
-        val offscreen = fbo != 0 && input.video < 0
+        val offscreen = fbo != 0
         Gl.target = if (offscreen) fbo else 0
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, Gl.target)
         GLES20.glViewport(0, 0, if (offscreen) fbW else surfW, if (offscreen) fbH else surfH)
-        // Gromble paints its own 3D world (when one of those is picked); Shadows lives on pure black.
-        orbit.worldIndex = if (input.world >= ORBIT_WORLD0) input.world - ORBIT_WORLD0 else -1
-        aquarium.tankWorld = if (input.world >= AQUA_WORLD0 && input.world < ORBIT_WORLD0) input.world - AQUA_WORLD0 else -1
+        aquarium.tankWorld = if (input.world >= AQUA_WORLD0 && input.world < AQUA_WORLD0 + 100) input.world - AQUA_WORLD0 else -1
         bots.room = input.world == BOT_ROOM_WORLD
         bots.overWorld = input.world != BOT_ROOM_WORLD && !(input.world == SOLID_WORLD && (input.bgColor and 0xFFFFFF) == 0)
-        val ownWorld = showMainCreature && ((active === orbit && orbit.worldIndex >= 0) || active === shadow)
-        if (input.video >= 0) {
-            video.draw()
-        } else if (ownWorld) {
-            // Reaper / Mischief draw their own world; Shadows lives on pure black
-            if (active === shadow) { GLES20.glClearColor(0f, 0f, 0f, 1f); GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT) }
+        // Reaper and Shadows live on pure black: no sky or world under them
+        val ownWorld = showMainCreature && (active === shadow || active === reaper)
+        if (ownWorld) {
+            GLES20.glClearColor(0f, 0f, 0f, 1f); GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
         } else if (worldOn) {
             world.update(dt, input); world.draw(input)
         } else if (skyOk) {
@@ -624,15 +605,14 @@ class GlLoop(
             GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
         }
         if (showMainCreature) active?.let { c ->
-            if (c === pet3d) { fillLedges(); pet3d.viewLag = lag }
-            if (c === orbit || c === astro) fillLedges()
+            if (c === astro) fillLedges()
             c.setGround(if (worldOn) world.groundY else Float.NaN); c.setHomeX(if (worldOn && input.world == USER_WORLD) world.homeX else 0f); c.update(dt, input)
             swipePhysics(dt, c)
             val vw = if (offscreen) fbW else surfW; val vh = if (offscreen) fbH else surfH
             // Cosmo paints its own full-screen space: sliding the whole viewport would bare the screen edge
             // scenes that paint the whole screen themselves (space, super wallpapers, Reaper worlds, the tank) never slide:
             // sliding the viewport would bare a black strip at the screen edge during a swipe
-            val fills = c === astro || c === statue || c === shadow || c === aquarium || (c === orbit && orbit.worldIndex >= 0)
+            val fills = c === astro || c === statue || c === shadow || c === aquarium || c === reaper
             val px = if (fills) 0 else (lag * vw).toInt()
             if (px != 0) GLES20.glViewport(px, 0, vw, vh)
             c.draw(input)
@@ -679,7 +659,7 @@ class GlLoop(
         workAvgNs = if (workAvgNs == 0f) work else workAvgNs * 0.9f + work * 0.1f
         val budget = vsyncNs * every
         if (work > budget * 1.1f) slowFrames++ else if (slowFrames > 0) slowFrames--
-        if (maxScale - minScale < 0.01f || input.video >= 0 || FrameCapture.on) return
+        if (maxScale - minScale < 0.01f || FrameCapture.on) return
         if ((workAvgNs > budget * 0.6f || slowFrames > 6) && scale > minScale + 0.01f && now - lastScaleChangeNs > 1_500_000_000L) {
             scale = maxOf(minScale, scale - 0.1f); lastScaleChangeNs = now; slowFrames = 0
             setupTarget()

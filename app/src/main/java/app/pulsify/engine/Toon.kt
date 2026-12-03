@@ -290,9 +290,7 @@ internal class ToonScene(private val kind: ToonKind, private val ctx: android.co
             if (knocked > 0f) { knocked = min(knocked, .15f); return }
             taps.addLast(time); while (taps.isNotEmpty() && time - taps.first() > 1.2f) taps.removeFirst()
             syV -= 5f; listener?.onBondXp(1)
-            if (kind is SquirrelKind && taps.size >= 4) {   // repeated pokes knock Nutty over
-                taps.clear(); knocked = 1.8f; tiltV += if (Random.nextBoolean()) 8f else -8f; puff(x, 1f, STAR, 4); listener?.onDiscovery("knocked_over")
-            } else startAct("Giggle")
+            startAct("Giggle")
         } else { syV -= 2f; r.blink = 0f }
     }
     override fun tapAt(nx: Float, ny: Float): Boolean {
@@ -388,12 +386,11 @@ internal class ToonScene(private val kind: ToonKind, private val ctx: android.co
         if (!flying) flyT = 0f
         if (knocked > 0f) {
             flying = false; vx *= max(0f, 1f - dt * 6f); val side = if (tilt >= 0f) 1f else -1f; knocked -= dt
-            if (kind is DuckArtKind) { tiltV += (-tilt * 90f - tiltV * 9f) * dt; if (knocked <= 0f) { landHard = false; vy = 2.4f; syV -= 3f; startAct("Shake") } }
-            else if (knocked > 0f) tiltV += ((side * 1.45f - tilt) * 70f - tiltV * 10f) * dt
+            if (knocked > 0f) tiltV += ((side * 1.45f - tilt) * 70f - tiltV * 10f) * dt
             else { landHard = false; vy = 3.2f; syV -= 3f; tiltV -= side * 4f; startAct("Shake") }
         } else if (!carried && !(flying && isBird) && act != "Upside down" && act != "Spin" && act != "Belly rub") tiltV += (-tilt * 90f - tiltV * 9f) * dt
         tilt = clampf(tilt + tiltV * dt, -1.7f, 1.7f)
-        run { val tb = if (kind is DuckArtKind && knocked > 0f) 1f else 0f
+        run { val tb = 0f
             backV += ((tb - r.back) * (if (tb > 0f) 55f else 38f) - backV * (if (tb > 0f) 6f else 7f)) * dt; r.back = clampf(r.back + backV * dt, -.15f, 1.15f) }
         val breath = 1f + .015f * sin(time * 2.4f)
         syV += ((breath - sy) * 180f - syV * 9f) * dt; sy = clampf(sy + syV * dt, .75f, 1.25f)
@@ -406,7 +403,7 @@ internal class ToonScene(private val kind: ToonKind, private val ctx: android.co
         }
         if (down && onBodyDown && !carried && !moved) { holdT += dt; if (holdT > .6f && act != "Pet") startAct("Pet") }
         pose(dt, dancing, musicOn, a)
-        if (!walkTo.isNaN()) { r.step = sin(walkPh); r.headY += abs(sin(walkPh)) * -.03f; if (kind is PupKind) r.wagAmp = 1f }
+        if (!walkTo.isNaN()) { r.step = sin(walkPh); r.headY += abs(sin(walkPh)) * -.03f }
         // painted puppets: the head turns toward what it looks at, wings breathe and flick, lean / hang
         r.walking = !walkTo.isNaN(); r.walkPh = walkPh; r.face = face; r.flying = flying; r.carried = carried; r.tiltSnap = tilt
         if (puppet != null) {
@@ -417,7 +414,7 @@ internal class ToonScene(private val kind: ToonKind, private val ctx: android.co
             wingSV += ((-vx * .05f - r.wingS) * 40f - wingSV * 5f) * dt; r.wingS += wingSV * dt
             r.tuftV = r.tuftV * exp(-dt * 4f) - tiltV * .004f
             if (kind is ParrotArtKind && act == null) r.tailSw = sin(time * 1.1f) * .15f
-            val wy = if (r.walking && kind is DuckArtKind) face * .55f else 0f
+            val wy = 0f
             val tyaw = clampf(r.lx * .55f + wy, -.6f, .6f); val tp = clampf(r.ly * .35f, -.35f, .35f)
             yawV += ((tyaw - r.yaw) * 60f - yawV * 11f) * dt; r.yaw += yawV * dt
             pitchV += ((tp - r.pitch) * 60f - pitchV * 11f) * dt; r.pitch += pitchV * dt
@@ -447,7 +444,7 @@ internal class ToonScene(private val kind: ToonKind, private val ctx: android.co
             r.headTilt += b * .12f; r.headY += abs(b) * -.04f; syV -= au.beat * 1.2f; r.happy = 0f; r.smile = 1f
             if (isBird) { r.headY += b * .06f; r.wingLift = .3f + .3f * b; r.tailSw = b * .5f }
             if (kind is ParrotArtKind) r.mouth = max(r.mouth, .8f * au.beat * au.beat)
-            when (kind) { is PupKind -> { r.wagAmp = 1f; r.mouth = max(r.mouth, .35f); r.tongue = .5f }; is SquirrelKind -> r.tailFlick = b; is DuckKind, is DuckArtKind -> r.wing = .3f + .3f * abs(b); else -> {} }
+            
         }
         if (musicOn && musicFor in 0.001f..3f) { r.headY -= .03f; r.mouth = .3f }
         fun done(at: Float) { if (T > at) act = null }
@@ -468,7 +465,7 @@ internal class ToonScene(private val kind: ToonKind, private val ctx: android.co
             "Howl" -> { val k = winf(T, 0f, .4f, 2f, 2.4f); r.headTilt = -.2f * k; r.headY = -.06f * k; r.mouth = winf(T, .4f, .6f, 1.9f, 2.1f) * .6f; ltx = 0f; lty = -1f; done(2.5f) }
             "Dig" -> { val k = winf(T, 0f, .3f, 1.8f, 2.1f); r.headY = .18f * k; r.pawLift = abs(sin(T * 14f)) * k; if (Random.nextFloat() < dt * 10f) puff(x + .15f, 0f, DIRT); done(2.2f) }
             "Fetch" -> { r.happy = 1f; r.wagAmp = 1.2f; r.tongue = .8f; r.mouth = .5f; if (T < dt * 1.5f) { vy = 3.5f; syV -= 4f }; done(1.2f) }
-            "Zoomies", "Waddle" -> { r.happy = if (A == "Zoomies") 1f else 0f; r.tongue = if (kind is PupKind) .8f else 0f; if (walkTo.isNaN()) act = null }
+            "Zoomies", "Waddle" -> { r.happy = if (A == "Zoomies") 1f else 0f; r.tongue = 0f; if (walkTo.isNaN()) act = null }
             // duck
             "Quack" -> { val k = if (T % .38f < .16f) 1f else 0f; r.mouth = k; r.headY -= k * .03f; if (floor(T / .38f) != floor((T - dt) / .38f)) puff(x + .3f, 1.35f, NOTE); done(1.2f) }
             "Flap" -> { r.wing = abs(sin(T * 22f)) * winf(T, 0f, .1f, 1f, 1.2f); done(1.3f) }
@@ -581,7 +578,7 @@ internal class ToonScene(private val kind: ToonKind, private val ctx: android.co
         val pw = min(1024, max(64, (3.5f * U).roundToInt())); val ph = max(16, (pw * .55f / 3.5f).roundToInt())
         val pb = Bitmap.createBitmap(pw, ph, Bitmap.Config.ARGB_8888); val pc = Canvas(pb)
         pc.scale(pw / 3.5f, ph / .55f); pc.translate(1.75f, .35f)
-        ink.begin(pc); BirdKind.drawPerch(ink)
+        ink.begin(pc); KiwiPerch.drawPerch(ink)
         if (perchTex != 0) GLES20.glDeleteTextures(1, intArrayOf(perchTex), 0)
         perchTex = upload(pb, 0); pb.recycle()
     }
@@ -590,7 +587,7 @@ internal class ToonScene(private val kind: ToonKind, private val ctx: android.co
         val cv = ink.cv
         ink.shadow(x, .02f, .55f, clampf(1 - y / 3f, 0f, 1f))
         cv.save(); cv.translate(x, -y)
-        val lift = .4f * abs(sin(tilt)) * (if (carried) 0f else 1f) * (if (kind is BirdKind && knocked <= 0f) 0f else 1f)
+        val lift = .4f * abs(sin(tilt)) * (if (carried) 0f else 1f) * 1f
         cv.translate(0f, -lift); cv.rotate(tilt * 57.29578f)
         cv.scale(1f / sqrt(sy) * (if (face < 0f && !walkTo.isNaN() && puppet == null) -1f else 1f), sy)
         kind.draw(ink, r, coat)

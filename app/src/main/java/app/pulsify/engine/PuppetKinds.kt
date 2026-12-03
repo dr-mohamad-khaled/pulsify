@@ -21,101 +21,7 @@ internal abstract class PuppetKind(height: Float, idle: List<String>, perch: Boo
     val rigPerUnit get() = 1f / k
 }
 
-// ------------------------------------------------------------------ Snowy (painted duckling)
-internal object DuckArtKind : PuppetKind(1.4f, listOf("Quack", "Flap", "Waddle", "Bread crumbs", "Head tilt", "Splash"), false, "duck", .45f) {
-    private const val FEET = 1118f
-    override val k = 1.4f / (FEET - 75f)
-    override val ox = 448f
-    override val oy = FEET
-    private const val HX = 448f; private const val HY = 425f; private const val HRX = 318f; private const val HRY = 276f
-    private const val BX = 448f; private const val BY = 548f
-    private fun depth(x: Float, y: Float): Float {
-        val hx = (x - HX) / HRX; val hy = (y - HY) / HRY; val r2 = hx * hx + hy * hy
-        val z = if (r2 < 1f) sqrt(1 - r2) else 0f
-        val bx = (x - BX) / 150f; val by = (y - BY) / 95f; return z + .5f * exp(-(bx * bx + by * by))
-    }
-    private fun dx(x: Float, y: Float, yaw: Float) = sin(yaw) * depth(x, y) * HRX * .42f
-    private fun dy(x: Float, y: Float, pitch: Float) = sin(pitch) * depth(x, y) * HRY * .34f
-
-    override fun drawGl(g: PuppetGl, r: Rig, art: PuppetArt) {
-        val a = art; val P = a.parts; if (!a.loaded) return
-        val T = r.t; val br = sin(T * 2.4f)
-        g.translate(-ox, -oy)
-        val W = if (r.walking) 1f else 0f; val ph = r.walkPh
-        fun lift(f: Float) = max(0f, sin(ph + f))
-        val rockA = W * sin(ph) * .075f; val bob = W * abs(sin(ph)) * -10f
-        fun foot(n: String, f: Float, cx: Float) { val L = lift(f) * W; val dir = r.face
-            g.save(); g.translate(cx + L * dir * 14f, 1100f - L * 34f); g.rotate(-dir * L * .35f); g.translate(-cx, -1100f); g.part(P[n]); g.restore() }
-        val bk = max(0f, r.back)
-        // Knocked over: a painted picture of the duck lying on its back takes over from the rig
-        // (crossfade while it tips), rocking a little and breathing, feet in the air.
-        val fallen = P["fallen"]
-        val fv = if (fallen?.tex != null) ((bk - .3f) / .4f).coerceIn(0f, 1f).let { it * it * (3f - 2f * it) } else 0f
-        if (fv > 0f) {
-            val fp = fallen!!
-            g.save(); g.alpha *= fv
-            val cx = 448f; val by = fp.y + fp.h - 20f
-            g.translate(cx, by); g.rotate(sin(T * 3.1f) * .035f * bk); g.scale(1f + br * .01f, 1f - br * .015f + (1f - bk) * .25f); g.translate(-cx, -by)
-            g.part(fp); g.restore()
-        }
-        if (fv >= .999f) return
-        val sv0 = g.alpha; g.alpha *= 1f - fv
-        if (bk < .02f) { foot("footL", 0f, 335f); foot("footR", PI.toFloat(), 560f) }
-        g.save(); g.translate(448f, FEET - 30f); g.rotate(rockA); g.translate(0f, bob)
-        if (bk > 0f) g.scale(1 + bk * .08f, 1 - bk * .42f)
-        g.translate(-448f, -(FEET - 30f))
-        g.save(); g.translate(448f, FEET - 20f); g.scale(1 - br * .006f, 1 + br * .012f); g.translate(-448f, -(FEET - 20f)); g.part(P["body"])
-        val fl = max(r.wing, bk * .8f); val flap = abs(sin(T * (if (bk > .3f) 22f else 30f))) * fl; val sw = -rockA * 1.6f + r.wingS
-        val idleW = .06f * sin(T * 2.4f) + .025f * sin(T * 9.3f) + r.wingKick * abs(sin(T * 24f))
-        val wl = .1f + idleW + flap * .95f + r.wingLift * .5f; val wr = .1f + idleW * .9f + flap * .95f + r.wingLift * .5f + .02f * sin(T * 7.7f)
-        val pL = a.pivot("wingL"); val pR = a.pivot("wingR")
-        g.rot(pL[0], pL[1], wl + sw) { g.part(P["wingL"]) }
-        g.rot(pR[0], pR[1], -wr + sw) { g.part(P["wingR"]) }
-        g.restore()
-        // head
-        val hp = a.pivot("head"); val yaw = r.yaw; val pitch = r.pitch - bk * .35f
-        g.save(); g.translate(hp[0] + r.headX * 300f, hp[1] + r.headY * 300f - br * 3f + bk * 55f)
-        g.rotate(r.headTilt - rockA * .8f + sin(T * 3f) * .08f * bk); g.scale(1 - bk * .06f, 1 - bk * .02f); g.translate(-hp[0], -hp[1])
-        val tp = a.pivot("tuft"); val tdx = dx(tp[0], tp[1] + 40f, yaw); val tdy = dy(tp[0], tp[1] + 40f, pitch)
-        g.rot(tp[0] + tdx, tp[1] + 8f + tdy, sin(T * 1.7f) * .06f - r.headTilt * .6f + r.tuftV - yaw * .25f) { g.part(P["tuft"], tdx, tdy) }
-        val hm = a.mesh ?: PMesh(P["head"]!!, 34, 30).also { a.mesh = it }
-        hm.build { x, y, d -> d[0] = dx(x, y, yaw); d[1] = dy(x, y, pitch) }
-        val ht = P["head"]!!.tex
-        g.mesh(hm, ht, null, 0f)
-        // lower beak drops to open, riding the turn with the upper beak
-        val mY = a.f("mouthY"); val mo = r.mouth
-        g.save(); g.translate(dx(BX, BY + 20f, yaw), dy(BX, BY + 20f, pitch)); g.translate(448f, mY); g.scale(1 - abs(sin(yaw)) * .12f, 1 + mo * .12f); g.translate(0f, mo * 22f); g.translate(-448f, -mY); g.part(P["beakLow"]); g.restore()
-        // eyes
-        val pupils = a.arr2("pupils")
-        for (i in 0..1) {
-            val (cx0, cy0, rr) = Triple(pupils[i][0], pupils[i][1], pupils[i][2])
-            val ex = dx(cx0, cy0, yaw); val ey = dy(cx0, cy0, pitch); val cx = cx0 + ex; val cy = cy0 + ey
-            val sx = 1 + (dx(cx0 + 8f, cy0, yaw) - dx(cx0 - 8f, cy0, yaw)) / 16f
-            val oxl = r.lx * rr * .12f; val oyl = r.ly * rr * .1f
-            g.save(); g.translate(cx, cy); g.scale(sx, 1f); g.translate(-cx, -cy)
-            g.clip(cx, cy, rr * 1.28f, rr * 1.28f); g.part(P[if (i == 0) "pupilL" else "pupilR"], ex + oxl, ey + oyl); g.noClip()
-            val close = if (r.happy > .5f) 1f else (1 - r.blink * (if (r.sleep) 0f else 1f))
-            if (r.smile > .02f) smileLid(g, hm, ht, cx, cy, rr * 1.55f, rr * 1.5f, .28f * r.smile, 0x786464)
-            if (close > .02f) {
-                val R2 = rr * 1.55f; val ly = cy - R2 + 2 * R2 * close
-                g.clip(cx, cy, R2, R2 * .95f, 1, ly, rr * .35f * close * .5f, R2)
-                g.mesh(hm, ht, null, 0f, 0f, 2 * R2 * close * 1.02f); g.noClip()
-                g.save(); g.alpha *= .35f * close; g.curve(cx - R2 * .9f, ly, cx, ly + rr * .35f * close, cx + R2 * .9f, ly, rr * .08f, 0x786464); g.restore()
-            }
-            if (r.happy > .5f) { g.save(); g.alpha *= .9f; g.curve(cx - rr * .85f, cy + rr * .15f, cx, cy - rr * .75f, cx + rr * .85f, cy + rr * .15f, rr * .22f, 0x281E1E); g.restore() }
-            else if (close > .6f) { g.save(); g.alpha *= .55f; g.curve(cx - rr * .95f, cy + rr * .1f, cx, cy + rr * .55f, cx + rr * .95f, cy + rr * .1f, rr * .12f, 0x3C3232); g.restore() }
-            g.restore()
-        }
-        g.restore(); g.restore()
-        if (bk > .02f) for ((n, cx, ph0) in listOf(Triple("footL", 335f, 0f), Triple("footR", 560f, 2f))) {
-            val kick = sin(T * 16f + ph0) * .5f; val sd = if (cx < 448f) -1f else 1f
-            g.save(); g.translate(cx, 1100f); g.translate(sd * bk * 34f, -bk * (150f + 30f * kick)); g.rotate(-sd * bk * (2.25f + .25f * kick)); g.translate(-cx, -1100f); g.part(P[n]); g.restore()
-        }
-        g.alpha = sv0
-    }
-}
-
-/** Happy eyes: the fur under the eye lifts into an arch; the eye stays open. */
+// ------------------------------------------------------------------ shared: the happy squint over a painted eye
 internal fun smileLid(g: PuppetGl, hm: PMesh, ht: PTex?, cx: Float, cy: Float, LX: Float, LY: Float, a: Float, ink: Int) {
     val yb = cy + LY - 2 * LY * a; val base = yb + LY * a * .6f
     g.clip(cx, cy, LX, LY, 2, base, LY * a * .85f, LX)
@@ -123,7 +29,6 @@ internal fun smileLid(g: PuppetGl, hm: PMesh, ht: PTex?, cx: Float, cy: Float, L
     g.save(); g.alpha *= .4f; g.curve(cx - LX * .8f, yb + LY * a * .45f, cx, yb - LY * a * 1.05f, cx + LX * .8f, yb + LY * a * .45f, LX * .07f, ink); g.restore()
 }
 
-// ------------------------------------------------------------------ Kiwi (painted ringneck)
 internal object ParrotArtKind : PuppetKind(1.5f, listOf("Talk", "Whistle", "Side step", "Curious tilt", "Shake off", "Wing stretch", "Puff up", "Fly a lap", "Head bob", "Flap workout", "Hang upside down"), true, "parrot", .95f) {
     private const val CX = 448f
     private const val BY = 777.5f

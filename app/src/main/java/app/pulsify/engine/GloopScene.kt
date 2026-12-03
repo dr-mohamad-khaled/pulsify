@@ -50,6 +50,8 @@ class GloopScene(context: Context) : CanvasCreature(context) {
         var lx = 0f; var ly = 0f; var surprise = 0f; var hidden = 0f
         // Soft body: the outline is NODES springy radii, dented where it touches things.
         val rad = FloatArray(NODES) { 1f }; val radV = FloatArray(NODES)
+        // Water balloon: the water inside lags behind every push (slosh, in body radii) and the skin bulges after it.
+        var sx = 0f; var sy = 0f; var svx = 0f; var svy = 0f; var pvx = 0f; var pvy = 0f; var gait = Random.nextFloat() * 6f
     }
 
     /** Two blobs that touched stay glued by a stretchy strand until it snaps. */
@@ -297,9 +299,10 @@ class GloopScene(context: Context) : CanvasCreature(context) {
             }
         }
         goo(dt, floor)
+        slosh(dt, floor)
         // Wobble, gaze.
         for (b in blobs) {
-            b.sqv += ((1f - b.sq) * 120f - b.sqv * 4.2f) * dt
+            b.sqv += ((1f - b.sq) * 75f - b.sqv * 2.4f) * dt
             b.sq = clampF(b.sq + b.sqv * dt, 0.72f, 1.3f)
             if (game == Game.MUSIC) b.sq = clampF(b.sq, 0.85f, 1.15f)
             b.surprise = max(0f, b.surprise - dt * 0.8f)
@@ -316,6 +319,31 @@ class GloopScene(context: Context) : CanvasCreature(context) {
         }
     }
 
+    /**
+     * The water inside each balloon: it is pushed opposite to the body's acceleration and springs back with little
+     * damping, so a blob that starts, stops, lands or gets flung keeps wobbling for a moment, and its skin bulges
+     * towards where the water went. Walking along the floor it waddles. At rest the water sags to the bottom.
+     */
+    private fun slosh(dt: Float, floor: Float) {
+        if (dt <= 0f) return
+        for (b in blobs) {
+            val ax = (b.vx - b.pvx) / dt; val ay = (b.vy - b.pvy) / dt
+            b.pvx = b.vx; b.pvy = b.vy
+            val r = max(1f, b.r)
+            val k = 95f; val c = 3.1f; val g = .26f
+            val onFloor = b.y > floor - b.r * 1.05f
+            val sagY = if (onFloor) .07f else .03f
+            b.svx += (-k * b.sx - c * b.svx - (ax / r) * g) * dt
+            b.svy += (-k * (b.sy - sagY) - c * b.svy - (ay / r) * g) * dt
+            b.sx += b.svx * dt; b.sy += b.svy * dt
+            val m = hypot(b.sx, b.sy); if (m > .4f) { b.sx *= .4f / m; b.sy *= .4f / m; b.svx *= .5f; b.svy *= .5f }
+            if (b.sx.isNaN() || b.sy.isNaN()) { b.sx = 0f; b.sy = 0f; b.svx = 0f; b.svy = 0f }
+            // waddle: a blob moving along the floor squashes in step with its speed
+            val sp = abs(b.vx) / r
+            if (onFloor && sp > .4f && b !== grab) { b.gait += dt * (5f + min(sp, 6f) * 1.6f); b.sqv += sin(b.gait) * min(sp, 5f) * 1.1f * dt * 60f * .05f }
+        }
+    }
+
     /** Gooey bits: springy outlines that dent on contact, sticky strands, little droplets. */
     private fun goo(dt: Float, floor: Float) {
         for (b in blobs) if (b.x.isNaN() || b.y.isNaN() || b.vx.isNaN() || b.vy.isNaN() || b.sq.isNaN()) {
@@ -323,7 +351,7 @@ class GloopScene(context: Context) : CanvasCreature(context) {
         }
         for (b in blobs) {
             for (k in 0 until NODES) {
-                b.radV[k] += ((1f - b.rad[k]) * 260f - b.radV[k] * 5.5f) * dt
+                b.radV[k] += ((1f - b.rad[k]) * 190f - b.radV[k] * 3.2f) * dt
                 b.rad[k] = clampF(b.rad[k] + b.radV[k] * dt, 0.55f, 1.35f)
                 if (b.rad[k].isNaN() || b.radV[k].isNaN()) { b.rad[k] = 1f; b.radV[k] = 0f }
             }
@@ -410,11 +438,14 @@ class GloopScene(context: Context) : CanvasCreature(context) {
     /** The springy outline of a blob, in its own (scaled, rotated) frame. */
     private fun bodyPath(b: Blob, r: Float): android.graphics.Path {
         val path = bodyP; path.reset()
-        val px = FloatArray(NODES); val py = FloatArray(NODES)
+        val px = nodeX; val py = nodeY
         for (k in 0 until NODES) {
             // undo the blob's rotation so dents stay on the world-facing side
             val ang = NODE_ANG[k] - b.ang
-            px[k] = cos(ang) * r * b.rad[k]; py[k] = sin(ang) * r * b.rad[k]
+            // the water pushes its side of the skin out (a teardrop towards it) and the far side in a little
+            val dn = NODE_COS[k] * b.sx + NODE_SIN[k] * b.sy
+            val rr = r * b.rad[k] * (1f + .55f * dn - .12f * (b.sx * b.sx + b.sy * b.sy))
+            px[k] = cos(ang) * rr; py[k] = sin(ang) * rr
         }
         path.moveTo((px[NODES - 1] + px[0]) / 2f, (py[NODES - 1] + py[0]) / 2f)
         for (k in 0 until NODES) {
@@ -425,6 +456,7 @@ class GloopScene(context: Context) : CanvasCreature(context) {
         return path
     }
     private val bodyP = android.graphics.Path()
+    private val nodeX = FloatArray(NODES); private val nodeY = FloatArray(NODES)
 
     private fun paintGlue(c: Canvas) {
         for (g in glue) {
@@ -493,6 +525,8 @@ class GloopScene(context: Context) : CanvasCreature(context) {
         for (b in blobs) {
             val d = clampF((floor - b.y) / H, 0f, 1f)
             ink.ell(c, b.x, floor + 4f, b.r * (0.9f - d * 0.5f), b.r * 0.15f * (1f - d * 0.5f), Color.BLACK, 0.35f * (1f - d))
+            // light coming through the coloured water pools on the floor beside the shadow
+            ink.glow(c, b.x + b.r * .25f, floor + 2f, b.r * (0.75f - d * 0.4f), b.r * 0.12f, tr0(b), 0.35f * (1f - d))
         }
         paintGlue(c)
         // Back to front.
@@ -530,9 +564,23 @@ class GloopScene(context: Context) : CanvasCreature(context) {
         if (msgT > 0f) ink.bubble(c, msgX, msgY, msg, unit * 0.035f, min(1f, msgT * 4f))
     }
 
+    private fun tr0(b: Blob) = b.tr.light
+
     private fun paintBlob(c: Canvas, b: Blob, blink: Float, sleep: Boolean, surprise: Boolean, sing: Float) {
         val tr = b.tr; val r = b.r
-        c.save(); c.translate(b.x, b.y); c.rotate(b.ang * 57.29578f)
+        c.save(); c.translate(b.x, b.y)
+        // the whole balloon (face and all) stretches along the sloshing water and a little along its speed
+        val sm = hypot(b.sx, b.sy)
+        if (sm > .01f) {
+            val th = atan2(b.sy, b.sx) * 57.29578f; val f = 1f + sm * .42f
+            c.rotate(th); c.scale(f, 1f / f); c.rotate(-th)
+        }
+        val vm = hypot(b.vx, b.vy) / max(1f, W)
+        if (vm > .05f && b !== grab) {
+            val th = atan2(b.vy, b.vx) * 57.29578f; val f = 1f + min(.18f, (vm - .05f) * .25f)
+            c.rotate(th); c.scale(f, 1f / f); c.rotate(-th)
+        }
+        c.rotate(b.ang * 57.29578f)
         val melt = if (lowBattery) 0.86f else 1f
         c.scale(1f / sqrt(b.sq * melt), b.sq * melt)
         // Traits behind the head.
@@ -561,12 +609,19 @@ class GloopScene(context: Context) : CanvasCreature(context) {
         gp.shader = rg
         gp.alpha = 255
         c.drawPath(body, gp); gp.shader = null
-        // jelly: a translucent inner core and a bright wet rim
-        ink.glow(c, r * 0.1f, r * 0.25f, r * 0.55f, r * 0.45f, tr.light, 0.22f)
-        c.drawPath(body, ink.stroke(tr.rim, max(1.5f, r * 0.035f), 0.9f))
-        ink.glow(c, 0f, r * 0.5f, r * 0.6f, r * 0.4f, Color.WHITE, 0.18f)
-        ink.shine(c, -r * 0.38f, -r * 0.52f, r * 0.3f, r * 0.15f, 0.5f)
-        ink.ell(c, -r * 0.05f, -r * 0.62f, r * 0.05f, r * 0.05f, Color.WHITE, 0.8f)
+        // water: the heavier core sits where the water sloshed to, light focuses through it into a bright
+        // crescent at the bottom, and the skin has a wet rim and two highlights
+        c.save(); c.clipPath(body)
+        val wx = b.sx * r * .55f; val wy = b.sy * r * .55f
+        ink.glow(c, wx, r * .18f + wy, r * .95f, r * .8f, tr.dark, .55f)
+        ink.glow(c, -wx * .4f, r * .62f - wy * .3f, r * .62f, r * .26f, tr.light, .55f)
+        ink.glow(c, r * .25f - wx * .3f, r * .7f, r * .3f, r * .12f, Color.WHITE, .35f)
+        c.restore()
+        c.drawPath(body, ink.stroke(tr.rim, max(1.5f, r * 0.04f), 0.85f))
+        c.drawPath(body, ink.stroke(Color.WHITE, max(1f, r * 0.012f), 0.25f))
+        ink.shine(c, -r * 0.36f - b.sx * r * .2f, -r * 0.5f - b.sy * r * .15f, r * 0.34f, r * 0.15f, 0.55f)
+        ink.ell(c, r * 0.32f, -r * 0.55f, r * 0.07f, r * 0.04f, Color.WHITE, 0.55f, 0.6f)
+        ink.ell(c, -r * 0.05f, -r * 0.66f, r * 0.045f, r * 0.045f, Color.WHITE, 0.85f)
         // Traits on top.
         when (tr.extra) {
             "sprout" -> {
@@ -629,6 +684,7 @@ class GloopScene(context: Context) : CanvasCreature(context) {
                 val px = ex + b.lx * rr * 0.4f; val py = ey + b.ly * rr * 0.4f
                 ink.ell(c, px, py, rr * s, rr * s, dark)
                 ink.ell(c, px - rr * 0.18f, py - rr * 0.18f, rr * 0.14f, rr * 0.14f, Color.WHITE)
+                ink.ell(c, px + rr * 0.15f, py + rr * 0.13f, rr * 0.06f, rr * 0.06f, Color.WHITE, 0.8f)
             }
         }
         // Blush and freckles.

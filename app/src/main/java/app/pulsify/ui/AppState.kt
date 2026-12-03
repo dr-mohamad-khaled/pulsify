@@ -79,21 +79,18 @@ class AppState {
 
     /** Live-wallpaper checks for the gallery badges. */
     fun isActive(ch: Int, st: Int = -1): Boolean { val a = active ?: return false; return a.video < 0 && a.character == ch && (st < 0 || a.style == st) }
-    fun isActiveVideo(v: Int): Boolean = active?.video == v
     fun isActiveSky(v: Int): Boolean { val a = active ?: return false; return a.video < 0 && a.character == 0 && app.pulsify.core.liveSky(a.variant) == v }
 
     /** "Set as active wallpaper": the draft goes live. */
     fun commitActive() { Pulse.prefs.commitActive() }
     fun applyCharacter(c: Int) { Pulse.prefs.video = -1; Pulse.prefs.character = c }
-    fun applyVideo(v: Int) { Pulse.prefs.video = v }
     fun applyCoat(c: Int) { Pulse.prefs.coat = c }
     fun applyEnv(e: Int) { Pulse.prefs.env = e }
     fun applyStyle(s: Int) { Pulse.prefs.style = s }
     fun applyBgColor(c: Int) { Pulse.prefs.bgColor = c }
 
     val displayName: String
-        get() = app.pulsify.engine.videoLoop(video)?.name
-            ?: (if (character == app.pulsify.engine.STATUE_ID) app.pulsify.engine.STATUE_LOOKS.getOrNull(style)?.name else null)
+        get() = (if (character == app.pulsify.engine.STATUE_ID) app.pulsify.engine.STATUE_LOOKS.getOrNull(style)?.name else null)
             ?: app.pulsify.engine.creatureInfo(character)?.name ?: SKY_VARIANTS[variant.coerceIn(0, SKY_VARIANTS.size - 1)].name
     fun applyAccent(argb: Int) { Pulse.prefs.accent = argb }
     fun applyBrightness(b: Float) { Pulse.prefs.brightness = b }
@@ -107,10 +104,9 @@ class AppState {
      *  and on Kiwi's rim light; everywhere else the picker would do nothing, so we hide it. */
     val glowMatters: Boolean
         get() {
-            if (video >= 0) return false
             // liquids and fireworks have their own colours; only Liquid Obsidian takes a glow colour
             val info = app.pulsify.engine.creatureInfo(character) ?: return app.pulsify.core.liveSky(variant) == 3
-            if (info.id == 11 || app.pulsify.engine.petSpeciesFor(character, style, coat) != null) return false
+            if (info.id == 11) return false
             if (info.id == 4) return false     // Kiwi (the painted ringneck): the glow colour changes nothing
             return (app.pulsify.engine.envsFor(info, style).getOrNull(env)?.world ?: 0) < 0
         }

@@ -91,9 +91,9 @@ class PuppetTest {
     }
 
     @Test fun puppets() {
-        println("ASSETS " + ctx.assets.list("puppets")?.toList() + " " + (ctx.assets.list("puppets/duck")?.size))
-        val a0 = PuppetArt("duck"); a0.loadBitmaps(ctx); println("LOADED " + a0.loaded + " " + a0.parts.keys + " " + a0.parts["body"]?.tex?.bmp?.width)
-        for ((name, kind) in listOf("duck" to DuckArtKind, "parrot" to ParrotArtKind)) {
+        println("ASSETS " + ctx.assets.list("puppets")?.toList() + " " + (ctx.assets.list("puppets/parrot")?.size))
+        val a0 = PuppetArt("parrot"); a0.loadBitmaps(ctx); println("LOADED " + a0.loaded + " " + a0.parts.keys + " " + a0.parts["body"]?.tex?.bmp?.width)
+        for ((name, kind) in listOf("parrot" to ParrotArtKind)) {
             val s = ToonScene(kind, ctx) { it }; s.onSurfaceChanged(540, 1170)
             val inp = SceneInput()
             run(s, inp, 1.2f); snap(s, "${name}_idle")
