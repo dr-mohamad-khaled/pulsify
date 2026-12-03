@@ -18,7 +18,7 @@ adb shell dumpsys battery unplug
 # Reaper: entrance, idle
 start --ei char 6 --ei style 0; sleep 3; shot reaper_a_enter; sleep 3; shot reaper_b_enter2; sleep 5; shot reaper_c_idle
 # lift him and throw him up
-adb shell input swipe 540 1250 600 700 1800 & sleep 1.4; shot reaper_d_held; wait
+adb shell input swipe 540 1250 600 700 1800 & SW=$!; sleep 1.4; shot reaper_d_held; wait $SW
 sleep .3; shot reaper_e_fly; sleep 1; shot reaper_f_down; sleep 2; shot reaper_g_getup; sleep 2; shot reaper_h_angry; sleep 3; shot reaper_i_after
 # kick the glass
 start --ei char 6 --ei style 0 --es trick kick --ei trickAt 2; sleep 5; shot reaper_j_run; sleep 1.5; shot reaper_k_kick; sleep 1; shot reaper_l_crack
@@ -26,7 +26,7 @@ start --ei char 6 --ei style 0 --es trick kick --ei trickAt 2; sleep 5; shot rea
 start --ei char 6 --ei style 0 --es trick throw --ei trickAt 2; sleep 4; shot reaper_m_cast; sleep 1.5; shot reaper_n_kickball; sleep .4; shot reaper_o_splat; sleep 1; shot reaper_p_scorch
 # a fireball you can steal
 start --ei char 6 --ei style 0 --es trick fireball --ei trickAt 2; sleep 6; shot reaper_q_fireball
-adb shell input swipe 540 1250 560 650 5000 & sleep 3; shot reaper_r_stolen; sleep 1.5; shot reaper_s_jump; wait; sleep 1; shot reaper_t_after
+adb shell input swipe 540 1250 560 650 5000 & SW=$!; sleep 3; shot reaper_r_stolen; sleep 1.5; shot reaper_s_jump; wait $SW; sleep 1; shot reaper_t_after
 # dance
 start --ei char 6 --ei style 0 --es trick dance --ei trickAt 2; sleep 6; shot reaper_u_dance; sleep 2; shot reaper_v_dance2
 # drop him from up high
