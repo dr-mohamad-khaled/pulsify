@@ -152,7 +152,7 @@ fun SettingsScreen(state: AppState, onBack: () -> Unit) {
         Gap(8.dp)
         AboutCard()
         Gap(20.dp)
-        Text("Screenpals ${app.pulsify.BuildConfig.VERSION_NAME} · by Neutrogit", style = T.small, color = c.faint)
+        Text("Screenpals ${app.pulsify.BuildConfig.VERSION_NAME}, made by Neutrogit", style = T.small, color = c.faint)
         Box(Modifier.windowInsetsPadding(WindowInsets.navigationBars).padding(bottom = 24.dp))
     }
 }
@@ -173,7 +173,7 @@ private fun AboutCard() {
             Gap(4.dp)
             Text("Live wallpapers that feel alive: pals, liquids and super wallpapers made to look their best on AMOLED screens.", style = T.small, color = c.sub)
             Gap(14.dp)
-            GhostButton("Visit our site · www.neutrogit.com", Modifier.fillMaxWidth()) {
+            GhostButton("Visit neutrogit.com", Modifier.fillMaxWidth()) {
                 try {
                     ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://www.neutrogit.com"))
                         .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))

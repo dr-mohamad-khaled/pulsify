@@ -254,9 +254,6 @@ private fun Copy(p: Page, on: Boolean) {
         }
         val style = T.display.copy(fontSize = T.display.fontSize * fit, lineHeight = T.display.lineHeight * fit)
         Column {
-            Text(p.over.uppercase(), style = T.micro.copy(fontSize = 11.sp, letterSpacing = .14.em, fontWeight = FontWeight.Bold), color = p.acc,
-                modifier = Modifier.graphicsLayer { alpha = a3.value; translationY = (1 - a3.value) * 40f })
-            Gap(12.dp)
             for ((line, a) in listOf(p.l1 to a1, p.l2 to a2)) {
                 Box(Modifier.clip(RoundedCornerShape(0.dp))) {
                     Text(line, style = style, color = c.text, maxLines = 1, softWrap = false, modifier = Modifier.graphicsLayer { translationY = (1 - a.value) * size.height * 1.1f; alpha = .2f + .8f * a.value })

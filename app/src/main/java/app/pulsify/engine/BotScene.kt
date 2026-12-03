@@ -111,6 +111,9 @@ class BotScene(private val transparent: Boolean = false) : Creature {
     // ---------------------------------------------------------------- particles (bitmap px)
     private class Pt(val k: Int, var x: Float, var y: Float, var vx: Float, var vy: Float, val max: Float, val s: Float, val r: Float) { var life = 0f }
     private val parts = ArrayList<Pt>()
+    private class FBolt(var x: Float, var y: Float, val vy: Float, val s: Float, val ph: Float)
+    private val fbolts = ArrayList<FBolt>()
+    private var nextBolt = 0f; private var zap = 0f; private var bigAt = -9f; private var bigX = 0f
     private fun emit(k: Int, px: Float, py: Float, n: Int, sp: Float = 1f) { repeat(n) { parts += Pt(k, px + (rnd() - .5f) * 20 * U / 200, py + (rnd() - .5f) * 10 * U / 200, (rnd() - .5f) * 120 * sp * U / 200, -(40 + rnd() * 80) * sp * U / 200, 1 + rnd() * .8f, 8 + rnd() * 8, rnd() - .5f) } }
 
     // ---------------------------------------------------------------- input (normalised 0..1, y down)
@@ -284,7 +287,25 @@ class BotScene(private val transparent: Boolean = false) : Creature {
         }
         if (spinT > 0f) spin = spinT
         else if (spin != 0f) { val tw = 2f * PI.toFloat(); val goal = Math.round(spin / tw) * tw; spin += (goal - spin) * min(1f, dt * 6f); if (abs(goal - spin) < .01f) spin = 0f }
-        if (charging && !held) { if (act == null || act!!.n == "look") { ex = if (battery >= .995f) "heart" else "pct"; tAL = .15f; tAR = .15f }; if (rnd() < dt * 3) { val p = botScreen(.15f); emit(BOLT, p[0], p[1], 1, .3f) } }
+        if (charging && !held) { if (act == null || act!!.n == "look") { ex = if (battery >= .995f) "heart" else "pct"; tAL = .15f; tAR = .15f } }
+        // charging: little lightning bolts rain down on it; every hit electrocutes it for a moment
+        if (charging && !held) {
+            nextBolt -= dt
+            if (nextBolt < 0f) { nextBolt = .3f + rnd() * .65f; fbolts += FBolt(CX + x * U + (rnd() - .5f) * U * .55f, -U * .15f, H * (.85f + rnd() * .5f), .75f + rnd() * .5f, rnd() * 6f) }
+            if (time - bigAt > 4f && rnd() < dt * .22f) { bigAt = time; bigX = CX + x * U + (rnd() - .5f) * U * .2f; zap = 1.3f; val p = botScreen(B.head + .05f); emit(SPARK, p[0], p[1], 10) }
+        }
+        run {
+            val hy = botScreen(B.head + .05f)[1]; val bx = CX + x * U; val it = fbolts.iterator()
+            while (it.hasNext()) { val f = it.next(); f.y += f.vy * dt
+                if (f.y >= hy && abs(f.x - bx) < look.hitW * U * .6f && !held) { zap = max(zap, 1f); emit(SPARK, f.x, hy, 5); it.remove() }
+                else if (f.y > H + U) it.remove() }
+        }
+        zap = max(0f, zap - dt * 2.4f)
+        if (zap > 0f) {
+            // the jolt: buzzing, stiff, eyes crossed, hair... well, antenna on end
+            tiltT += .09f * sin(time * 73f) * min(1f, zap); sqT -= .06f * min(1f, zap) * abs(sin(time * 51f)); tAL = 2.6f; tAR = 2.6f
+            if (zap > .35f) ex = "x"
+        }
         if (low && act == null && !dancing) { ex = "tired"; tAL = .05f; tAR = .05f; sqT = .95f }
         notif?.let { n -> if (!held) {
             val u = time - n.t0; lookTX = .15f; lookTY = 1f; ex = if (u < .45f) "g:!" else if (n.quiet) "wow" else if (u > 1.1f) "happy" else "wow"
@@ -580,6 +601,42 @@ class BotScene(private val transparent: Boolean = false) : Creature {
             val bx = mt * mt * mt * x0 + 3 * mt * mt * t * x0 + 3 * mt * t * t * (ex + U * .45f) + t * t * t * ex; val byy = mt * mt * mt * y0 + 3 * mt * mt * t * mix(y0, GY, .6f) + 3 * mt * t * t * (ey + U * .25f) + t * t * t * ey
             circle(cv, bx, byy, U * .016f, solid(0xFFB9FFE9.toInt(), .9f)) }
     }
+    /** Charging: falling mini bolts, a lightning strike now and then, and arcs crawling over a shocked robot. */
+    private val glow by lazy { Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND; xfermode = addMode } }
+    private fun drawZap(cv: Canvas) {
+        for (f in fbolts) {
+            val z = U * .09f * f.s
+            path.reset(); path.moveTo(f.x + z * .15f, f.y - z); path.lineTo(f.x - z * .3f, f.y - z * .05f); path.lineTo(f.x + z * .12f, f.y); path.lineTo(f.x - z * .2f, f.y + z * .9f)
+            glow.color = aCol(MINT, .35f); glow.strokeWidth = z * .45f; cv.drawPath(path, glow)
+            glow.color = aCol(0xFFE9FFF8.toInt(), .95f); glow.strokeWidth = z * .12f; cv.drawPath(path, glow)
+        }
+        val big = time - bigAt
+        if (big < .28f) {
+            // the strike: a jagged line from the top of the screen to its head, flickering
+            val hy = botScreen(look.head + .05f, FloatArray(2))[1]; val k = 1f - big / .28f
+            if (((big * 40f).toInt() % 3) != 2) {
+                val r = kotlin.random.Random((bigAt * 1000).toInt())
+                path.reset(); var yy = 0f; var xx = bigX + (r.nextFloat() - .5f) * U * .8f; path.moveTo(xx, yy)
+                while (yy < hy) { yy = min(hy, yy + U * (.08f + r.nextFloat() * .12f)); xx = mix(xx, bigX, .35f) + (r.nextFloat() - .5f) * U * .22f; path.lineTo(if (yy >= hy) bigX else xx, yy) }
+                glow.color = aCol(MINT, .4f * k); glow.strokeWidth = U * .07f; cv.drawPath(path, glow)
+                glow.color = aCol(Color.WHITE, k); glow.strokeWidth = U * .018f; cv.drawPath(path, glow)
+            }
+        }
+        if (zap <= 0f) return
+        // arcs crawling over the body, and the flash
+        val a = min(1f, zap)
+        val b0 = botScreen(0f, FloatArray(2)); val b1 = botScreen(look.head + .1f, FloatArray(2)); val hw = look.hitW * U * .5f
+        val p = shaded(rg(b0[0], (b0[1] + b1[1]) / 2, (b0[1] - b1[1]) * .9f, intArrayOf(aCol(MINT, .35f * a), aCol(MINT, 0f)))); p.xfermode = addMode
+        circle(cv, b0[0], (b0[1] + b1[1]) / 2, (b0[1] - b1[1]) * .9f, p); p.xfermode = null
+        val r = kotlin.random.Random((time * 30).toInt())
+        repeat(3 + (a * 3).toInt()) {
+            var xx = b0[0] + (r.nextFloat() - .5f) * hw * 2f; var yy = mix(b1[1], b0[1], r.nextFloat())
+            path.reset(); path.moveTo(xx, yy)
+            repeat(4 + r.nextInt(3)) { xx = (xx + (r.nextFloat() - .5f) * U * .16f).coerceIn(b0[0] - hw * 1.1f, b0[0] + hw * 1.1f); yy += (r.nextFloat() - .5f) * U * .16f; path.lineTo(xx, yy) }
+            glow.color = aCol(MINT, .45f * a); glow.strokeWidth = U * .03f; cv.drawPath(path, glow)
+            glow.color = aCol(0xFFF0FFFA.toInt(), .9f * a); glow.strokeWidth = U * .008f; cv.drawPath(path, glow)
+        }
+    }
     private fun drawScan(cv: Canvas) {
         val a0 = act; if (scanX.isNaN() && a0?.n != "scan") return
         val e = botScreen(look.eyeY, FloatArray(2)); val tx: Float; val ty: Float
@@ -649,8 +706,9 @@ class BotScene(private val transparent: Boolean = false) : Creature {
         cv.drawColor(if (alpha) Color.TRANSPARENT else Color.BLACK, PorterDuff.Mode.SRC)
         val inRoom = room && !alpha
         if (inRoom) { drawRoom(cv); cv.save(); cv.clipRect(0f, GY, W, H); val l = cv.saveLayerAlpha(0f, GY, W, H, 34); drawRobot(cv, true); cv.restoreToCount(l); cv.restore(); drawShadow(cv) }
-        drawCable(cv); drawScan(cv)
+        drawScan(cv)
         drawRobot(cv, false)
+        drawZap(cv)
         if (glitch > .05f) { val p = botScreen(.5f, FloatArray(2)); for (i in 0 until 4) {
             val y = (p[1] - U * .6f + rnd() * U * 1.1f).toInt().coerceIn(0, bh - 1); val hh = (4 + rnd() * 16).toInt().coerceAtMost(bh - y); val dx = ((rnd() - .5f) * 40 * glitch).toInt(); if (hh <= 0) continue
             val row = IntArray(bw * hh); b.getPixels(row, 0, bw, 0, y, bw, hh); val out = IntArray(bw * hh)

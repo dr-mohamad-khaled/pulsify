@@ -31,7 +31,7 @@ interface StatueRig {
 }
 
 /**
- * The crow (Midnight Sentinel): a living bird on the spot, never a statue. Wings always stay folded.
+ * The crow (Crowawa): a living bird on the spot, never a statue. Wings always stay folded.
  * Bones (conv/glb2sta2.py --crow): 0 body, 1 spine, 2 chest, 3 breast, 4-5 neck, 6 head, 7 jaw,
  * 8-10 tail, 11-13 left leg (thigh, shin, foot), 14-16 right leg.
  *

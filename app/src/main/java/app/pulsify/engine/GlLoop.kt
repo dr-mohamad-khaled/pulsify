@@ -143,6 +143,32 @@ class GlLoop(
     private val surfQ = IntArray(1)
     private var fbo = 0; private var fboTex = 0; private var fbW = 0; private var fbH = 0
     private var blitProg = 0; private var blitVbo = 0; private var blitTexLoc = -1
+    private var dimProg = 0; private var dimVbo = 0; private var dimCol = -1
+
+    /** Multiplies what is on screen by [b] (0.6..1.4) with a blended full-screen triangle. */
+    private fun brightnessPass(b: Float) {
+        if (abs(b - 1f) < .02f) return
+        if (dimProg == 0 || !GLES20.glIsProgram(dimProg)) {
+            dimProg = Gl.program("attribute vec2 aPos;\nvoid main(){ gl_Position = vec4(aPos, 0.0, 1.0); }\n",
+                "precision mediump float;\nuniform vec4 uCol;\nvoid main(){ gl_FragColor = uCol; }\n")
+            dimCol = GLES20.glGetUniformLocation(dimProg, "uCol")
+            val ids = IntArray(1); GLES20.glGenBuffers(1, ids, 0); dimVbo = ids[0]
+            val tri = floatArrayOf(-1f, -1f, 3f, -1f, -1f, 3f)
+            val fb = java.nio.ByteBuffer.allocateDirect(tri.size * 4).order(java.nio.ByteOrder.nativeOrder()).asFloatBuffer().put(tri); fb.position(0)
+            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, dimVbo)
+            GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, tri.size * 4, fb, GLES20.GL_STATIC_DRAW)
+        }
+        GLES20.glUseProgram(dimProg)
+        GLES20.glEnable(GLES20.GL_BLEND)
+        if (b < 1f) { GLES20.glBlendFunc(GLES20.GL_ZERO, GLES20.GL_SRC_COLOR); GLES20.glUniform4f(dimCol, b, b, b, 1f) }
+        else { GLES20.glBlendFunc(GLES20.GL_DST_COLOR, GLES20.GL_ONE); val k = b - 1f; GLES20.glUniform4f(dimCol, k, k, k, 0f) }
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, dimVbo)
+        GLES20.glEnableVertexAttribArray(0)
+        GLES20.glVertexAttribPointer(0, 2, GLES20.GL_FLOAT, false, 0, 0)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, 3)
+        GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+        GLES20.glDisable(GLES20.GL_BLEND)
+    }
     private var workAvgNs = 0f
     private var lastScaleChangeNs = 0L
     private var slowFrames = 0
@@ -425,7 +451,9 @@ class GlLoop(
         }
         // 5.9: free GPU memory a few seconds after the view stops, and keep only one in-app loop drawing.
         handler.removeCallbacks(trimRunnable)
-        if (!run) handler.postDelayed(trimRunnable, 4000L)
+        // The wallpaper keeps its scene through short screen-offs (a 30 s screen timeout used to wipe the
+        // liquids and the pals back to their start); in-app previews free the GPU quickly.
+        if (!run) handler.postDelayed(trimRunnable, if (wallpaperLoop) 5 * 60_000L else 4000L)
         if (!run || wallpaperLoop) return
         synchronized(LOOPS) {
             LOOPS.forEach { if (it !== this && !it.wallpaperLoop) it.setRunning(false) }
@@ -509,7 +537,7 @@ class GlLoop(
                     releaseTarget()
                     if (blitProg != 0) GLES20.glDeleteProgram(blitProg)
                     if (blitVbo != 0) GLES20.glDeleteBuffers(1, intArrayOf(blitVbo), 0)
-                    blitProg = 0; blitVbo = 0
+                    blitProg = 0; blitVbo = 0; dimProg = 0; dimVbo = 0
                 }
                 destroySurface()
                 if (eglContext != EGL14.EGL_NO_CONTEXT) {
@@ -617,6 +645,9 @@ class GlLoop(
             if (px != 0) GLES20.glViewport(px, 0, vw, vh)
             c.draw(input)
             if (px != 0) GLES20.glViewport(0, 0, vw, vh)
+            // these pals paint the whole screen themselves, so the sky's brightness never reached them:
+            // the Studio brightness line scales their whole frame instead
+            if (c === statue || c === shadow || c === reaper || c === astro) brightnessPass(input.brightness)
         }
         if (buddies.feed != null) {
             try {

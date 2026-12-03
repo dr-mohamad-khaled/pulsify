@@ -83,7 +83,7 @@ val STATUE_LOOKS = listOf(
         listOf(Shot(-30f, -6f, 4.6f), Shot(18f, 4f, 3.6f), Shot(-80f, 10f, 4.4f), Shot(60f, 16f, 4.8f), Shot(170f, 8f, 5.0f)), spin = 5f, group = "Space"),
     // a living crow standing on the spot (STA2 --crow): it looks around and hops round to face each new camera
     // (the camera sits 1/0.88 further back than it used to: the crow reads 12% smaller)
-    StatueLook("Midnight Sentinel", "crow", 0.55f, Shot(0f, 6f, 4.2f, 0.05f),
+    StatueLook("Crowawa", "crow", 0.55f, Shot(0f, 6f, 4.2f, 0.05f),
         listOf(Shot(-38f, 10f, 3.86f, 0.05f), Shot(24f, -5f, 3.07f, 0.22f), Shot(82f, 7f, 3.75f, 0.05f), Shot(-112f, 16f, 4.09f, 0.05f), Shot(158f, 11f, 4.2f, 0.05f)),
         group = "Birds", headY = 0.6f, rig = "crow"),
     // the Indian ringneck in endless flight (STA2 --ringneck), the same drone camera circling it
@@ -398,6 +398,7 @@ class StatueScene(private val context: Context) : Creature {
     private var texC = 0; private var texN = 0; private var texMR = 0
     private var loaded = ""
     private val scaleXYZ = FloatArray(3)
+    private val mvpR = FloatArray(16)
     private var fbo = 0; private var fboTex = 0; private var depthRb = 0; private var fbW = 0; private var fbH = 0
     private val uni = HashMap<String, Int>()
     private val cuni = HashMap<String, Int>()
@@ -407,7 +408,7 @@ class StatueScene(private val context: Context) : Creature {
         aN = GLES20.glGetAttribLocation(prog, "aNrm"); aT = GLES20.glGetAttribLocation(prog, "aTan"); aU = GLES20.glGetAttribLocation(prog, "aUv")
         aJ = GLES20.glGetAttribLocation(prog, "aJ"); aW = GLES20.glGetAttribLocation(prog, "aW")
         for (n in listOf("uMVP", "uScale", "uSpin", "uSkin", "uB", "uCam", "uC", "uNm", "uMR", "uKeyDir", "uKeyCol", "uRimADir", "uRimACol", "uRimVDir", "uRimVCol",
-            "uGlintDir", "uGlint", "uEnv", "uLight", "uFaceOn", "uFaceA", "uFaceB")) uni[n] = GLES20.glGetUniformLocation(prog, n)
+            "uGlintDir", "uGlint", "uEnv", "uLight", "uFaceOn", "uFaceA", "uFaceB", "uRefl")) uni[n] = GLES20.glGetUniformLocation(prog, n)
         compProg = Gl.program(CVS, CFS)
         for (n in listOf("uTex", "uMode", "uAlpha")) cuni[n] = GLES20.glGetUniformLocation(compProg, n)
         val ids = IntArray(1); GLES20.glGenBuffers(1, ids, 0); quadVbo = ids[0]
@@ -628,6 +629,18 @@ class StatueScene(private val context: Context) : Creature {
             if (aW >= 0) GLES20.glVertexAttrib4f(aW, 1f, 0f, 0f, 0f)
         }
         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, ibo)
+        if (look.rig == "crow") {
+            // Crowawa stands on black glass: the same bird mirrored under the floor, faint and fading
+            Matrix.scaleM(mvpR, 0, mvp, 0, 1f, -1f, 1f)
+            GLES20.glUniformMatrix4fv(u("uMVP"), 1, false, mvpR, 0)
+            GLES20.glUniform3f(u("uCam"), cx, -cy, cz)
+            GLES20.glUniform1f(u("uRefl"), .42f)
+            GLES20.glDrawElements(GLES20.GL_TRIANGLES, icount, idxType, 0)
+            GLES20.glClear(GLES20.GL_DEPTH_BUFFER_BIT)
+            GLES20.glUniformMatrix4fv(u("uMVP"), 1, false, mvp, 0)
+            GLES20.glUniform3f(u("uCam"), cx, cy, cz)
+        }
+        GLES20.glUniform1f(u("uRefl"), 0f)
         GLES20.glDrawElements(GLES20.GL_TRIANGLES, icount, idxType, 0)
         for (i in intArrayOf(0, aN, aT, aU)) GLES20.glDisableVertexAttribArray(i)
         if (skinAttrs) { GLES20.glDisableVertexAttribArray(aJ); GLES20.glDisableVertexAttribArray(aW) }
@@ -764,7 +777,7 @@ precision mediump float;
 #endif
 uniform sampler2D uC; uniform sampler2D uNm; uniform sampler2D uMR;
 uniform vec3 uCam; uniform vec3 uKeyDir; uniform vec3 uKeyCol; uniform vec3 uRimADir; uniform vec3 uRimACol;
-uniform vec3 uRimVDir; uniform vec3 uRimVCol; uniform vec3 uGlintDir; uniform float uGlint; uniform float uEnv; uniform float uLight;
+uniform vec3 uRimVDir; uniform vec3 uRimVCol; uniform vec3 uGlintDir; uniform float uGlint; uniform float uEnv; uniform float uLight; uniform float uRefl;
 uniform float uFaceOn; uniform vec4 uFaceA; uniform vec4 uFaceB;
 varying vec3 vP; varying vec3 vN; varying vec4 vT; varying vec2 vUv; varying vec3 vR;
 const float PI = 3.14159265;
@@ -849,6 +862,8 @@ void main() {
   }
   // ACES fit, then gamma
   c = clamp((c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14), 0.0, 1.0);
+  // the mirror pass: dimmer, fading out away from the floor
+  if (uRefl > 0.0) c *= uRefl * exp(-max(vP.y, 0.0) * 2.2);
   gl_FragColor = vec4(pow(c, vec3(1.0 / 2.2)), 1.0);
 }"""
 

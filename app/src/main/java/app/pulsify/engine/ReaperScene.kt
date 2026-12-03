@@ -71,6 +71,12 @@ class ReaperScene(private val context: Context) : Creature {
     private var downClip = "Fall"; private var lieT = 0f
     private var peak = 0f
     private var swing = 0f; private var swingV = 0f
+    // throws: which airborne pose, a bounce, sticking to the glass
+    private var flyClip = "Fall"; private var flyT0 = 0f; private var flyT1 = .05f; private var bounced = false; private var stickT = 0f
+    // get-ups: which clip, when he is up, the turn that lines the clip up with how he is lying
+    private var upClip = ""; private var upStand = 0f; private var upComp0 = 0f; private var upComp1 = 0f
+    // taps knock him off balance: a wobble about his feet, sideways and back/forth; enough taps and he goes down
+    private var wob = 0f; private var wobV = 0f; private var tip = 0f; private var tipV = 0f; private var balance = 0f
     private var squash = 0f
     private var dim = 0f
 
@@ -79,7 +85,9 @@ class ReaperScene(private val context: Context) : Creature {
     private var from: PetClip? = null; private var fromT = 0f; private var fromRate = 1f; private var fade = 1f; private var fadeLen = .3f
     private val matA = FloatArray(Pet3D.MAX_BONES * 12); private val matB = FloatArray(Pet3D.MAX_BONES * 12)
     private val ctl = FloatArray(12); private val ctlB = FloatArray(12)
-    private val faceStart = HashMap<String, Float>(); private val faceMean = HashMap<String, Float>()
+    private val faceStart = HashMap<String, Float>(); private val faceMean = HashMap<String, Float>(); private val faceEnd = HashMap<String, Float>()
+    private val lieStart = HashMap<String, Float>(); private val lieEnd = HashMap<String, Float>(); private val standAt = HashMap<String, Float>()
+    private val hipsStart = HashMap<String, FloatArray>(); private val hipsEnd = HashMap<String, FloatArray>()
     private var comp = 0f; private var danceFacing = 0f; private var liftOut = false; private var lift = 0f
     private val dances = listOf("DanceHipHop", "DanceCardio")
     private var danceIdx = 0; private var danceAt = 0f
@@ -136,12 +144,28 @@ class ReaperScene(private val context: Context) : Creature {
     private fun ensure() {
         if (pet.loaded == "reaper3" && cur != null) return
         pet.load("reaper3"); cur = null; from = null
-        faceStart.clear(); faceMean.clear()
+        faceStart.clear(); faceMean.clear(); faceEnd.clear(); lieStart.clear(); lieEnd.clear(); standAt.clear(); hipsStart.clear(); hipsEnd.clear()
         val nb = pet.nBones
+        val m = meta
         for ((n, c) in pet.clips) {
             var sx = 0f; var sy = 0f
-            for (f in 0 until c.frames) { val o = f * nb * 12; val a = atan2(-c.mats[o + 1], c.mats[o + 5]); sx += sin(a); sy += cos(a); if (f == 0) faceStart[n] = a }
+            for (f in 0 until c.frames) { val o = f * nb * 12; val a = atan2(-c.mats[o + 1], c.mats[o + 5]); sx += sin(a); sy += cos(a); if (f == 0) faceStart[n] = a; if (f == c.frames - 1) faceEnd[n] = a }
             faceMean[n] = atan2(sx, sy)
+            if (m == null) continue
+            // which way he lies (hips -> head, in the model's floor plane) at the first and last frame, where the
+            // hips are, and when a get-up clip has him standing
+            for (f in intArrayOf(0, c.frames - 1)) {
+                val o = f * nb * 12
+                val hp = pivAt(c.mats, o, m.optInt("hipsBone"), vec(m, "hipsPivot")).copyOf()
+                val hd = pivAt(c.mats, o, m.optInt("headBone"), vec(m, "headPivot"))
+                val a = atan2(hd[0] - hp[0], hd[1] - hp[1])
+                if (f == 0) { lieStart[n] = a; hipsStart[n] = hp } else { lieEnd[n] = a; hipsEnd[n] = hp }
+            }
+            if (n.startsWith("Up")) {
+                var at = c.duration
+                for (f in 0 until c.frames) { val o = f * nb * 12; val hp = pivAt(c.mats, o, m.optInt("hipsBone"), vec(m, "hipsPivot")); if (hp[2] > .27f && c.mats[o + 10] > .85f) { at = f / c.fps; break } }
+                standAt[n] = at
+            }
         }
         if (st == St.ENTER) enter() else play("Alert")
     }
@@ -221,12 +245,29 @@ class ReaperScene(private val context: Context) : Creature {
         if (onBody(nx, ny)) {
             listener?.onBondXp(1)
             when (st) {
-                St.IDLE, St.HOME -> { val r = Random.nextFloat(); if (r < .45f) { go(St.SLASH); play("Slash", 1.1f, .2f) } else if (r < .8f) conjure(fast = true) else { shakeHead = 1f; anger = max(anger, .6f) } }
-                St.DANCE, St.CAST -> shakeHead = 1f
+                St.IDLE, St.HOME, St.DANCE, St.CAST, St.SLASH, St.ANGRY, St.KICKBALL -> poke(nx, ny)
                 else -> {}
             }
         }
         return true
+    }
+    /** A tap shoves him: he wobbles away from your finger; tap him again before he finds his feet and he falls. */
+    private fun poke(nx: Float, ny: Float) {
+        val side = sign(su(nx) - bodyU).let { if (it == 0f) (if (Random.nextBoolean()) 1f else -1f) else it }
+        val high = sv(ny) > (bodyV0 + bodyV1) * .5f
+        balance += .45f + Random.nextFloat() * .15f
+        wobV += side * (2.6f + 1.6f * balance) * (if (high) 1.2f else .8f)     // hit on the right, he tips left
+        tipV += (if (Random.nextBoolean()) 1f else -1f) * (1.6f + 1.2f * balance)
+        vx = -side * (.25f + .2f * balance)                                       // a stumble step
+        squash = .06f; anger = max(anger, .35f + .2f * balance); shakeHead = max(shakeHead, .4f)
+        if (balance > 1.05f) {
+            balance = 0f
+            if (ball == Ball.HAND || ball == Ball.FLOAT || ball == Ball.DROP) ball = Ball.NONE
+            // which way he goes depends on where you hit him
+            val clip = when { tip > .05f -> "ShotFall"; Random.nextFloat() < .5f -> "FallDown"; else -> "Fall" }
+            vx = -side * .5f; anger = 1f; furious = true
+            knockDown(clip, fromStand = true)
+        }
     }
     override fun longPressAt(nx: Float, ny: Float): Boolean {
         if (onBody(nx, ny) || st == St.HELD) return true
@@ -249,7 +290,7 @@ class ReaperScene(private val context: Context) : Creature {
             "Slash" -> { reset(); go(St.SLASH); play("Slash", 1.1f, .2f) }
             "dance" -> demoDanceUntil = time + 16f
             "enter" -> enter()
-            "fall" -> { reset(); py = 1.3f; vx = (Random.nextFloat() - .5f) * 1.5f; vy = 0f; peak = py; go(St.FLY); play("Fall", 0f, .15f) }
+            "fall" -> { reset(); py = 1.3f; vx = (Random.nextFloat() - .5f) * 1.5f; vy = 0f; peak = py; bounced = false; stickT = 0f; launch(2f) }
             else -> return false
         }
         return true
@@ -294,13 +335,54 @@ class ReaperScene(private val context: Context) : Creature {
         swing = 0f; swingV = 0f
     }
     private fun letGo() {
-        vx = fvx.coerceIn(-6f, 6f); vy = fvy.coerceIn(-6f, 7f); peak = py
-        go(St.FLY); play("Fall", 0f, .25f, .02f, force = true)
-        swingV += -vx * 1.2f
+        vx = fvx.coerceIn(-6.5f, 6.5f); vy = fvy.coerceIn(-6f, 7.5f); peak = py; bounced = false; stickT = 0f
+        launch(hypot(vx, vy))
     }
-    private fun knockDown(clip: String) {
+    /** Airborne: one of a few flailing poses, and a spin that grows with how hard he was thrown. */
+    private fun launch(speed: Float) {
+        val r = Random.nextFloat()
+        when {
+            r < .34f -> { flyClip = "Fall"; flyT0 = 0f; flyT1 = .07f }            // arms out, tipping back
+            r < .67f -> { flyClip = "Jump1"; flyT0 = .03f; flyT1 = .3f }          // flailing, arms up
+            else -> { flyClip = "Jump5"; flyT0 = 0f; flyT1 = .12f }               // still reaching for your finger
+        }
+        go(St.FLY); play(flyClip, 0f, .2f, flyT0, force = true)
+        swingV += -vx * (1f + Random.nextFloat() * .6f)
+        if (speed > 3.5f) swingV += (if (Random.nextBoolean()) 1f else -1f) * (2f + Random.nextFloat() * 4f)   // a hard throw tumbles
+    }
+    /** Down he goes. [fromStand] plays the whole fall; otherwise it starts near the floor (he lands into it). */
+    private fun knockDown(clip: String, fromStand: Boolean = false) {
         downClip = clip; go(St.DOWN); lieT = 0f
-        if (clip == "Fall") play("Fall", 1f, .1f, .32f, force = true) else play(clip, 1.15f, .12f, .1f, force = true)
+        val at = if (fromStand) 0f else when (clip) { "Fall" -> .32f; "ShotFall" -> .85f; "Jump1" -> .62f; "Jump5" -> .2f; "FallDown" -> .6f; "Jump2" -> 0f; else -> 0f }
+        val r = when (clip) { "FallDown" -> 1.15f; "ShotFall" -> if (fromStand) 1.2f else 1.1f; else -> 1f }
+        play(clip, r, if (fromStand) .2f else .1f, at, force = true)
+    }
+    /** Gets up the way the fall left him: off his back, off his face, or out of a crouch — a different way each time. */
+    private fun startGetUp() {
+        val kind = when (downClip) { "ShotFall" -> 1; "Jump5" -> 2; else -> 0 }
+        val r = Random.nextFloat()
+        val pick = when (kind) {
+            0 -> if (r < .5f) "Up7" else if (r < .68f) "Up1" else "REV"
+            1 -> if (r < .6f) "Up5" else "REV"
+            else -> if (r < .5f) "Up4" else "Up9"
+        }
+        go(St.GETUP)
+        if (pick == "REV" || pet.clips[pick] == null) { upClip = ""; val c = cur!!; curT = c.duration; rate = -1.35f; return }
+        // turn and shift the get-up clip so his body stays where and how it lies, then play it
+        val m = meta ?: return
+        val hipsNow = piv3(pet.pose, m.optInt("hipsBone"), vec(m, "hipsPivot")).copyOf()
+        val hd = piv3(pet.pose, m.optInt("headBone"), vec(m, "headPivot"))
+        val aNow = atan2(hd[0] - hipsNow[0], hd[1] - hipsNow[1])
+        val wOld = FloatArray(3); m2w(hipsNow, wOld)
+        upComp0 = comp + wrap((lieStart[pick] ?: 0f) - aNow)
+        upComp1 = -(faceEnd[pick] ?: 0f)
+        comp = upComp0
+        val hs = hipsStart[pick] ?: hipsNow
+        val wNew = FloatArray(3); m2w(hs, wNew)
+        px += wOld[0] - wNew[0]; pz += wOld[2] - wNew[2]
+        upClip = pick; upStand = standAt[pick] ?: 2f
+        val rate = when (pick) { "Up1" -> 1.5f; "Up5" -> 1.8f; else -> 1.1f }
+        play(pick, rate, .4f, 0f, force = true)
     }
 
     // ---------------------------------------------------------------- update
@@ -347,6 +429,15 @@ class ReaperScene(private val context: Context) : Creature {
 
     private fun behave(dt: Float) {
         val view = view()
+        // only a held or flying reaper is turned as a whole; standing, he comes back upright
+        if (st != St.HELD && st != St.FLY) { swing += wrap(0f - swing) * min(1f, dt * 12f); swingV = 0f }
+        // wobble after a shove (a damped spring about his feet) and the stumble step
+        wobV += (-55f * wob - 6f * wobV) * dt; wob = (wob + wobV * dt).coerceIn(-.6f, .6f)
+        tipV += (-50f * tip - 6f * tipV) * dt; tip = (tip + tipV * dt).coerceIn(-.4f, .4f)
+        balance = max(0f, balance - dt * .45f)
+        if (st == St.IDLE || st == St.DANCE || st == St.CAST || st == St.SLASH || st == St.ANGRY) {
+            px = (px + vx * dt).coerceIn(-xLimit(pz), xLimit(pz)); vx *= exp(-dt * 7f)
+        }
         when (st) {
             St.ENTER -> {
                 // skips in out of the darkness, straight towards you, to the middle
@@ -434,9 +525,14 @@ class ReaperScene(private val context: Context) : Creature {
                 faceCam(view, dt)
                 if (!music) { go(St.IDLE); play("Alert", 1f, .5f); return }
                 val want = (bpmNow / 120f).coerceIn(.8f, 1.3f)
-                if (!clipName.startsWith("Dance") || time - danceAt > 16f) {
-                    danceIdx = (danceIdx + 1) % dances.size; danceAt = time
-                    play(dances[danceIdx], want, .5f)
+                val c = cur
+                // never let a dance wrap around (that was the jump): before its end, cross-fade into the other
+                // dance or into another part of this one
+                if (c == null || !clipName.startsWith("Dance") || curT > c.duration - .55f) {
+                    if (c == null || !clipName.startsWith("Dance") || Random.nextFloat() < .5f || time - danceAt > 14f) { danceIdx = (danceIdx + 1) % dances.size; danceAt = time }
+                    val next = pet.clips[dances[danceIdx]]
+                    val at = if (next != null) Random.nextFloat() * next.duration * .55f else 0f
+                    play(dances[danceIdx], want, .55f, at, force = true)
                 }
                 rate += (want - rate) * min(1f, dt * 2f)
                 if (charging && ball == Ball.NONE) { ball = Ball.FLOAT; ballK = 0f }
@@ -454,32 +550,37 @@ class ReaperScene(private val context: Context) : Creature {
                 anger = min(1f, anger + dt * .25f)
             }
             St.FLY -> {
-                vy -= 7.5f * dt; px += vx * dt; py += vy * dt; peak = max(peak, py)
                 val lim = xLimit(pz)
-                if (px < -lim) { px = -lim; vx = abs(vx) * .5f; shake = max(shake, .25f) }
-                if (px > lim) { px = lim; vx = -abs(vx) * .5f; shake = max(shake, .25f) }
-                if (py > 2.2f) { py = 2.2f; vy = -abs(vy) * .3f }
-                swing += swingV * dt; swingV *= exp(-dt * .8f)
-                curT = .03f * sin(time * 10f).let { it * it }
-                hdg += wrap(view - hdg) * min(1f, dt * 3f)
-                if (py <= 0f && vy < 0f) {
-                    val impact = -vy; py = 0f
-                    if (impact > 2.2f || peak > .45f) {
-                        shake = max(shake, min(.7f, impact * .12f)); vx *= .25f
-                        knockDown("Fall"); anger = 1f; furious = true
-                    } else { vy = 0f; vx = 0f; squash = .18f; go(St.IDLE); play("Alert", 1f, .2f); anger = max(anger, .4f) }
+                if (stickT > 0f) {
+                    // splatted against the glass at the edge of the screen: a moment stuck, then he slides off
+                    stickT -= dt; squash = -.1f
+                    if (stickT <= 0f) { vx = -sign(px) * .6f; vy = 0f }
+                } else {
+                    vy -= 7.5f * dt; px += vx * dt; py += vy * dt; peak = max(peak, py)
+                    if (abs(px) > lim) {
+                        px = sign(px) * lim
+                        if (abs(vx) > 3.6f) { stickT = .35f; vx = 0f; vy = 0f; swingV = 0f; shake = max(shake, .6f); listener?.onBondXp(1) }
+                        else { vx = -vx * .45f; swingV += vx * .8f; shake = max(shake, .25f) }
+                    }
+                    if (py > 2.2f) { py = 2.2f; vy = -abs(vy) * .3f }
                 }
+                swing += swingV * dt; swingV *= exp(-dt * .7f)
+                // a flailing loop through the chosen airborne pose
+                curT = flyT0 + (flyT1 - flyT0) * (.5f + .5f * sin(time * 11f))
+                hdg += wrap(view - hdg) * min(1f, dt * 3f)
+                if (py <= 0f && vy < 0f) land(-vy)
             }
             St.DOWN -> {
-                swing += (0f - swing) * min(1f, dt * 14f); swingV = 0f
-                px += vx * dt; vx *= exp(-dt * 6f)
+                px += vx * dt; vx *= exp(-dt * 5f)
                 px = px.coerceIn(-xLimit(pz), xLimit(pz))
-                if (clipDone()) { lieT += dt; if (lieT > 1.1f) { go(St.GETUP); val c = cur!!; curT = c.duration; rate = -1.35f } }
+                if (clipDone()) { lieT += dt; if (lieT > .7f + .9f * Random.nextFloat() * dt * 60f) startGetUp() }
             }
             St.GETUP -> {
-                // the fall played backwards: he gets up off his back
-                val endT = if (downClip == "Fall") .36f else .15f
-                if (curT <= endT) { go(St.ANGRY); play("Alert", 1f, .35f) }
+                if (upClip.isEmpty()) {
+                    // the fall played backwards
+                    val endT = when (downClip) { "Fall" -> .36f; "FallDown" -> .05f; else -> .15f }
+                    if (curT <= endT) { go(St.ANGRY); play("Alert", 1f, .35f) }
+                } else if (curT >= upStand + .35f || clipDone()) { go(St.ANGRY); play("Alert", 1f, .5f) }
             }
             St.ANGRY -> {
                 faceCam(view, dt); anger = 1f
@@ -533,6 +634,36 @@ class ReaperScene(private val context: Context) : Creature {
         }
     }
     private var prevFvx = 0f
+    /** Touchdown after a throw: how he lands depends on how hard, from how high and how he was turned. */
+    private fun land(impact: Float) {
+        py = 0f
+        val upright = cos(swing) > .55f
+        val hard = impact > 3.4f || peak > .95f
+        // the first hard landing bounces him once
+        if (!bounced && impact > 3.4f) {
+            bounced = true; vy = impact * (.25f + .1f * Random.nextFloat()); vx *= .65f; py = .001f
+            shake = max(shake, min(.8f, impact * .14f)); squash = .25f
+            swingV += (if (Random.nextBoolean()) 1f else -1f) * (1.5f + Random.nextFloat() * 2f)
+            return
+        }
+        shake = max(shake, min(.7f, impact * .12f))
+        val slide = abs(vx) > 1.6f
+        when {
+            hard || slide || impact > 2.2f || peak > .45f -> {
+                anger = 1f; furious = true; vx *= .4f
+                val r = Random.nextFloat()
+                val clip = when {
+                    !upright -> if (r < .5f) "ShotFall" else "Jump2"              // came down head first
+                    slide -> if (r < .55f) "ShotFall" else "FallDown"            // swept off his feet
+                    hard -> if (r < .5f) "Jump1" else if (r < .8f) "Fall" else "Jump2"
+                    else -> if (r < .4f) "Fall" else if (r < .7f) "FallDown" else "ShotFall"
+                }
+                knockDown(clip)
+            }
+            peak > .18f && Random.nextFloat() < .7f -> { vx = 0f; anger = max(anger, .6f); knockDown("Jump5") }   // lands in a crouch
+            else -> { vy = 0f; vx = 0f; squash = .18f; go(St.IDLE); play("Alert", 1f, .2f); anger = max(anger, .4f); wobV += (Random.nextFloat() - .5f) * 3f }
+        }
+    }
     private fun startDance() { go(St.DANCE); danceAt = time; danceIdx = Random.nextInt(dances.size); play(dances[danceIdx], (bpmNow / 120f).coerceIn(.8f, 1.3f), .45f) }
     private fun faceCam(view: Float, dt: Float) { hdg += wrap(view - hdg) * min(1f, dt * 4f) }
     private fun startJump() {
@@ -654,7 +785,7 @@ class ReaperScene(private val context: Context) : Creature {
         val f = from
         if (f != null && fade < 1f) {
             fade = min(1f, fade + dt / max(.01f, fadeLen)); fromT += dt * fromRate
-            P.sample(f, if (f.loop) ((fromT % f.duration) + f.duration) % f.duration else fromT.coerceIn(0f, f.duration), matB, ctlB)
+            P.sample(f, fromT.coerceIn(0f, f.duration), matB, ctlB)
             val k = fade * fade * (3 - 2 * fade); for (i in 0 until n) P.pose[i] = matB[i] + (matA[i] - matB[i]) * k
         } else System.arraycopy(matA, 0, P.pose, 0, n)
         val M = P.pose
@@ -666,14 +797,18 @@ class ReaperScene(private val context: Context) : Creature {
         danceFacing += wrap(raw - danceFacing) * min(1f, dt / 1.4f)
         val want = when (name) {
             "Alert", "Cast", "Sneak" -> -(faceMean[name] ?: 0f)
-            "Jump5" -> -(faceStart[name] ?: 0f)
+            "Jump5" -> if (st == St.DOWN) 0f else -(faceStart[name] ?: 0f)
             "DanceHipHop", "DanceCardio" -> -danceFacing
             else -> 0f
         }
-        comp += wrap(want - comp) * min(1f, dt * 8f)
+        if (st == St.GETUP && name == upClip) {
+            // the get-up turns him from the way he lay to facing you, as he stands
+            val k = (curT / max(.3f, upStand)).coerceIn(0f, 1f).let { it * it * (3 - 2 * it) }
+            comp = upComp0 + wrap(upComp1 - upComp0) * k
+        } else comp += wrap(want - comp) * min(1f, dt * 8f)
 
         // lifted clips (hanging, flying) keep their hips at standing height: the scene moves him instead
-        liftOut = name == "Jump5" || (name == "Fall" && st == St.FLY)
+        liftOut = (name == "Jump5" && st != St.DOWN) || (st == St.FLY && (name == "Fall" || name == "Jump1"))
         val hips = piv3(M, m.optInt("hipsBone"), vec(m, "hipsPivot"))
         val l = if (liftOut) max(0f, hips[2] - .305f) else 0f
         lift += (l - lift) * min(1f, dt * 20f)
@@ -740,7 +875,7 @@ class ReaperScene(private val context: Context) : Creature {
         P.camSlope = .03f
         P.dim = dim
         P.squash = squash + (if (st == St.DANCE) .035f * beatPulse else 0f)
-        P.lean = 0f; P.pivot = 0f
+        P.lean = tip; P.pivot = 0f
         P.glow = 0f
         // light: a cold key from above the camera, a violet rim, the fireball's warm point light
         val pulse = .5f * bass + .5f * beatPulse
@@ -781,7 +916,8 @@ class ReaperScene(private val context: Context) : Creature {
             px = (fwx - handMid[0] * cos(facing())).coerceIn(-xLimit(pz) - .3f, xLimit(pz) + .3f)
             py = max(0f, fwy - handMid[2] - .02f)
         }
-        val rot = swing
+        if (st != St.HELD && st != St.FLY) { pivU = feetU; pivV = feetV }
+        val rot = swing + wob
         if (abs(rot) > 1e-3f) { val dx = cu - pivU; val dy = cv - pivV; val c = cos(rot); val s = sin(rot); cu = pivU + c * dx - s * dy; cv = pivV + s * dx + c * dy }
         // body box for touches
         bodyU = feetU; bodyHW = .26f * kBody; bodyV0 = feetV - .05f * kBody; bodyV1 = feetV + 1.05f * kBody
@@ -931,6 +1067,13 @@ class ReaperScene(private val context: Context) : Creature {
         val o = b * 12; val out = pivRing[pivI]; pivI = (pivI + 1) % pivRing.size
         for (i in 0 until 3) out[i] = M[o + i * 4] * r[0] + M[o + i * 4 + 1] * r[1] + M[o + i * 4 + 2] * r[2] + M[o + i * 4 + 3]
         return out
+    }
+    private val pivTmp = FloatArray(3)
+    /** A rest-pose point carried by bone [b] in a clip frame starting at [o]. */
+    private fun pivAt(M: FloatArray, o: Int, b: Int, r: FloatArray): FloatArray {
+        val q = o + b * 12
+        for (i in 0 until 3) pivTmp[i] = M[q + i * 4] * r[0] + M[q + i * 4 + 1] * r[1] + M[q + i * 4 + 2] * r[2] + M[q + i * 4 + 3]
+        return pivTmp
     }
     /** Turns bones about the model's vertical axis through bone [b]'s posed pivot. */
     private fun rotWorldZ(M: FloatArray, list: IntArray, b: Int, pivRest: FloatArray, a: Float) {

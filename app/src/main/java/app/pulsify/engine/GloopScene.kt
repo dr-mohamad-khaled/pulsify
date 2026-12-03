@@ -83,11 +83,25 @@ class GloopScene(context: Context) : CanvasCreature(context) {
 
     override val busy: Boolean get() = true
 
-    override fun layout() { if (count > 0) spawn(count) }
+    private var lw = 0f; private var lh = 0f
+    /** A new size (or a new dock height) keeps the gang where it is, scaled to fit, instead of starting over. */
+    override fun layout() {
+        if (count <= 0) return
+        if (blobs.isEmpty() || lw < 2f) { spawn(count); return }
+        if (abs(W - lw) < 1f && abs(H - lh) < 1f) return
+        val kx = W / lw; val ky = H / lh; val kr = min(W, H * .6f) / min(lw, lh * .6f)
+        for (b in blobs) {
+            b.R *= kr; b.hx *= kx; b.hy *= ky
+            for (p in b.pts) { p.x *= kx; p.y *= ky; p.vx = 0f; p.vy = 0f }
+            b.cen()
+        }
+        candy?.let { it.x *= kx; it.y *= ky }
+        lw = W; lh = H
+    }
 
     private fun spawn(n: Int) {
         if (W < 2f) return
-        count = n
+        count = n; lw = W; lh = H
         val m = min(W, H * .6f)
         val off = Random.nextInt(8)
         blobs.clear(); flies.clear(); grp = null

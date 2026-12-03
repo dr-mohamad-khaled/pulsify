@@ -167,7 +167,9 @@ class ShadowScene : Creature {
         if (lvl > .02f) { if (time - sndLast > .8f) { sndStart = time; reacted = false }; sndLast = time }
         val sndDur = if (time - sndLast < .8f) time - sndStart else 0f
         if (sndDur > 0 && !reacted) { reacted = true; if (act == null || act!!.n == "look") doAct("startle").gy = -1f }
-        music = sndDur > 4f
+        // music: at once when the audio engine knows it's music, after a moment of steady sound otherwise
+        music = (a0.active && a0.source != app.pulsify.core.AudioFrame.Source.NONE && (lvl > .01f || a0.beat > .2f)) || sndDur > 1.2f
+        if (music && lurk) { lurk = false; if (act?.n == "lurk") act = null }
         if (input.charging && !charging) doAct("feed"); charging = input.charging; battery = input.battery.coerceIn(0f, 1f)
         var open = 1f; var sq = 0f; var wd = 1f; var pu = 1f; var an = 0f; var mW = 1f; var mo = .12f + .04f * sin(time * 1.3f); var gr = 1f; var sk = .25f * sin(time * .37f); var fd = 1f; var scT = 1f; var tl = 0f
         var lX = .4f * sin(time * .41f) * sin(time * .17f); var lY = .15f * sin(time * .3f)

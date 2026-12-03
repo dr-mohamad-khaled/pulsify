@@ -159,7 +159,7 @@ private fun PermCard(title: String, why: String, done: Boolean, onAllow: (() -> 
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
             Text(title, style = T.bodyStrong, color = c.text)
             if (done) {
-                Text(doneLabel.uppercase(), style = T.small, color = Color(0xFF4ADE80),
+                Text(doneLabel, style = T.small, color = Color(0xFF4ADE80),
                     modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(Color(0xFF1A2E2B)).padding(horizontal = 8.dp, vertical = 3.dp))
             } else if (onAllow != null) {
                 Text("Allow", style = T.small, color = Color(0xFF0D0A14),

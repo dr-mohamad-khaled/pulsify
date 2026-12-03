@@ -9,6 +9,9 @@ shot() { timeout 30 adb exec-out screencap -p > "$OUT/$1.png" 2>/dev/null || tru
 adb wait-for-device
 adb root > /dev/null 2>&1; sleep 3; adb wait-for-device
 adb install -r -g pulsify-v3.apk > $OUT/install.txt 2>&1
+# the emulator's launcher ANRs under load; its dialog covered every shot
+adb shell settings put global hide_error_dialogs 1
+adb shell settings put global anr_show_background 0
 adb logcat -c
 adb logcat -v time > $OUT/live_logcat.txt 2>&1 &
 LCPID=$!
@@ -20,6 +23,9 @@ start --ei char 6 --ei style 0; sleep 3; shot reaper_a_enter; sleep 3; shot reap
 # lift him and throw him up
 adb shell input swipe 540 1250 600 700 1800 & SW=$!; sleep 1.4; shot reaper_d_held; wait $SW
 sleep .3; shot reaper_e_fly; sleep 1; shot reaper_f_down; sleep 2; shot reaper_g_getup; sleep 2; shot reaper_h_angry; sleep 3; shot reaper_i_after
+# three quick taps knock him over
+start --ei char 6 --ei style 0; sleep 9
+adb shell input tap 540 1250; sleep .25; shot reaper_y_tap1; adb shell input tap 540 1250; sleep .25; adb shell input tap 540 1250; sleep .6; shot reaper_z_tapfall; sleep 2.5; shot reaper_z2_getup
 # kick the glass
 start --ei char 6 --ei style 0 --es trick kick --ei trickAt 2; sleep 5; shot reaper_j_run; sleep 1.5; shot reaper_k_kick; sleep 1; shot reaper_l_crack
 # kick a fireball at you
@@ -31,6 +37,12 @@ adb shell input swipe 540 1250 560 650 5000 & SW=$!; sleep 3; shot reaper_r_stol
 start --ei char 6 --ei style 0 --es trick dance --ei trickAt 2; sleep 6; shot reaper_u_dance; sleep 2; shot reaper_v_dance2
 # drop him from up high
 start --ei char 6 --ei style 0 --es trick fall --ei trickAt 2; sleep 3; shot reaper_w_drop; sleep 1; shot reaper_x_fallen
+# Bots charging: bolts rain on them
+adb shell dumpsys battery set ac 1; adb shell dumpsys battery set status 2
+start --ei char 8 --ei style 0; sleep 7; shot bots_charge_a; sleep 1.3; shot bots_charge_b; sleep 1.3; shot bots_charge_c
+adb shell dumpsys battery unplug
+# Crowawa on the black glass floor
+start --ei char 14 --ei style 9; sleep 9; shot crowawa
 # Gloop Gang: every gang size, and a fling
 for c in 0 1 2 3; do start --ei char 9 --ei coat $c; sleep 7; shot gloop_coat$c; done
 start --ei char 9 --ei coat 1; sleep 7

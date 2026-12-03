@@ -1,6 +1,8 @@
 """Tiny Reaper (Meshy + Mixamo, Dec 2026) -> assets/pets/reaper3.pet (+ .jpg, _n.jpg, .json).
 
-    python3 tools/reaper3/export.py <reaper.fbx> <texture dir> <out dir>
+    REAPER_EXTRA=more.fbx[:more2.fbx] python3 tools/reaper3/export.py <reaper.fbx> <texture dir> <out dir>
+
+REAPER_EXTRA adds the animations of other Mixamo exports of the same character (their meshes are dropped).
 
 Needs the `bpy` module (pip install bpy). Writes PET3:
   'PET3' u32 nverts u32 nidx u32 nbones u32 nclips f32 height f32 fps u32 eyeMode u32 nctl u32 flags
@@ -114,6 +116,13 @@ for vi, u, v, n in verts:
 print('glowing eye verts', glow_n)
 ev.to_mesh_clear()
 
+# ------------------------------------------------------------------ more animation packs of the same rig
+for extra in [e for e in os.environ.get('REAPER_EXTRA', '').split(':') if e]:
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.fbx(filepath=extra)
+    for a in bpy.data.actions: a.use_fake_user = True
+    for o in set(bpy.data.objects) - before: bpy.data.objects.remove(o, do_unlink=True)
+
 # ------------------------------------------------------------------ clips
 arm.data.pose_position = 'POSE'
 NICE = {
@@ -123,6 +132,8 @@ NICE = {
     'Fall3': ('Fall', False), 'Hip_Hop_Dance_2': ('DanceHipHop', True), 'Kick_a_Soccer_Ball': ('KickBall', False),
     'mage_soell_cast_5': ('Cast', False), 'Parkour_Vault_2': ('Vault', False), 'Running': ('Run', True),
     'Shot_and_Fall_Forward': ('ShotFall', False), 'Skip_Forward': ('Skip', False), 'Walking': ('Walk', True),
+    'falling_down': ('FallDown', False), 'Stand_Up1': ('Up1', False), 'Stand_Up2': ('Up2', False), 'Stand_Up4': ('Up4', False),
+    'Stand_Up5': ('Up5', False), 'Stand_Up7': ('Up7', False), 'Stand_Up9': ('Up9', False),
 }
 FPS = 30
 arest = {n: arm.data.bones[n].matrix_local.inverted() for n in keep}
@@ -133,6 +144,7 @@ for act in bpy.data.actions:
     key = act.name.split('|')[1]
     if key not in NICE: continue
     nm, loop = NICE[key]
+    if nm in meta['clips']: continue
     arm.animation_data_create(); arm.animation_data.action = act
     if hasattr(arm.animation_data, 'action_slot') and act.slots: arm.animation_data.action_slot = act.slots[0]
     f0, f1 = int(act.frame_range[0]), int(act.frame_range[1])
