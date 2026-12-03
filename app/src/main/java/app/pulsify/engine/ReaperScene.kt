@@ -73,6 +73,7 @@ class ReaperScene(private val context: Context) : Creature {
     private var swing = 0f; private var swingV = 0f
     // where you grabbed him: 0 the middle (both hands up), 1 his head/hood, 2/3 a hand, 4/5 a foot (upside down)
     private var grabPart = 0; private var hangEq = 0f; private var edgeHit = 0f
+    private var wallHit = 0f; private var hitU = 0f; private var hitV = 0f
     private val partU = FloatArray(6); private val partV = FloatArray(6); private var hipsU = 0f; private var hipsV = 0f
     private val grabM = FloatArray(3); private val hipsM = FloatArray(3); private val hoodTop = FloatArray(3); private val headMid = FloatArray(3)
     // throws: which airborne pose, a bounce, sticking to the glass
@@ -390,7 +391,7 @@ class ReaperScene(private val context: Context) : Creature {
         swingV = 0f
     }
     private fun letGo() {
-        vx = fvx.coerceIn(-9f, 9f); vy = fvy.coerceIn(-7f, 9f); peak = py; bounced = false; stickT = 0f
+        vx = fvx.coerceIn(-9f, 9f); vy = fvy.coerceIn(-7f, 9f); peak = py; bounced = false; stickT = 0f; wallHit = 0f
         launch(hypot(vx, vy))
     }
     /** Airborne: one of a few flailing poses, and a spin that grows with how hard he was thrown. */
@@ -622,13 +623,26 @@ class ReaperScene(private val context: Context) : Creature {
                 if (stickT > 0f) {
                     // splatted against the glass at the edge of the screen: a moment stuck, then he slides off
                     stickT -= dt; squash = -.1f
-                    if (stickT <= 0f) { vx = -sign(px) * .6f; vy = 0f }
+                    if (stickT <= 0f && vx == 0f) { vx = -sign(px) * .6f; vy = 0f }
                 } else {
                     vy -= 7.5f * dt; px += vx * dt; py += vy * dt; peak = max(peak, py)
                     if (abs(px) > lim) {
-                        px = sign(px) * lim
-                        if (abs(vx) > 3f) { stickT = .35f; vx = 0f; vy = 0f; swingV = 0f; shake = max(shake, .6f); listener?.onBondXp(1) }
-                        else { vx = -vx * .45f; swingV += vx * .8f; shake = max(shake, .25f) }
+                        // he hits the side of the screen: always a real knock, as hard as he was thrown
+                        val side = sign(px); px = side * lim
+                        val sp = abs(vx); val k = (sp / 3f).coerceIn(0f, 1f)
+                        wallHit = max(wallHit, max(.15f, k))
+                        anger = min(1f, anger + .3f + .4f * k); shakeHead = max(shakeHead, .6f)
+                        if (sp > 3f) { stickT = .35f; vx = 0f; vy = 0f; swingV = 0f; shake = max(shake, .6f); listener?.onBondXp(1) }
+                        else {
+                            // squashed flat against the glass for a beat, then knocked back off it, spinning a little
+                            stickT = .06f + .14f * k; squash = -.06f - .1f * k
+                            vx = -side * (.4f + sp * .35f); vy = min(vy, 0f) * .5f
+                            swingV = -side * (1.2f + 3.5f * k); shake = max(shake, .2f + .45f * k)
+                        }
+                        val zc = D - pz
+                        hitU = side * halfW * .99f; hitV = (py + .5f - camH) * S / zc + shiftV
+                        repeat((4 + 10 * k).toInt()) { val a = Random.nextFloat() * 3.1416f - 1.5708f; val v = .3f + Random.nextFloat() * (.6f + 1.4f * k)
+                            sparks += Spark(hitU, hitV, -side * cos(a) * v, sin(a) * v, 0f, .25f + .3f * Random.nextFloat(), .01f + .012f * Random.nextFloat(), false) }
                     }
                     val top = (halfH - shiftV) * (D - pz) / S + camH - .95f
                     if (py > top && vy > 0f) { py = top; vy = -abs(vy) * .35f; shake = max(shake, min(.6f, vy * -.1f + .2f)); swingV += (Random.nextFloat() - .5f) * 4f }
@@ -717,8 +731,9 @@ class ReaperScene(private val context: Context) : Creature {
         }
         shake = max(shake, min(.7f, impact * .12f))
         val slide = abs(vx) > 1.6f
+        val wall = wallHit; wallHit = 0f
         when {
-            hard || slide || impact > 2.2f || peak > .45f -> {
+            hard || slide || impact > 2.2f || peak > .45f || wall > .45f -> {
                 anger = 1f; furious = true; vx *= .4f
                 val r = Random.nextFloat()
                 val clip = when {
@@ -728,6 +743,13 @@ class ReaperScene(private val context: Context) : Creature {
                     else -> if (r < .4f) "Fall" else if (r < .7f) "FallDown" else "ShotFall"
                 }
                 knockDown(clip)
+            }
+            wall > 0f -> {
+                // a lighter knock against the side: he lands staggering, dazed, and a few more taps put him down
+                val dir = -sign(px).let { if (it == 0f) 1f else it }
+                vy = 0f; vx = dir * (.3f + .5f * wall); squash = .2f; go(St.IDLE); play("Alert", 1f, .3f, align = 1)
+                wobV += dir * (3f + 5f * wall); tipV += (if (Random.nextBoolean()) 1f else -1f) * (2f + 3f * wall)
+                balance = max(balance, .45f + .5f * wall); anger = 1f; shakeHead = 1f
             }
             peak > .18f && Random.nextFloat() < .7f -> { vx = 0f; anger = max(anger, .6f); knockDown("Jump5") }   // lands in a crouch
             else -> { vy = 0f; vx = 0f; squash = .18f; go(St.IDLE); play("Alert", 1f, .3f, align = 1); anger = max(anger, .4f); wobV += (Random.nextFloat() - .5f) * 3f }
