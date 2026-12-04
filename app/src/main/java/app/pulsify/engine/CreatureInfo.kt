@@ -174,6 +174,15 @@ val REAPER_INFO = CreatureInfo(
     ),
 )
 
+const val DIVER_ID = 16
+val DIVER_INFO = CreatureInfo(
+    DIVER_ID, "Abyss", "A diver swimming on and on through the deepest, darkest blue.",
+    "Touch the screen: he swims to your finger. Tap him: he stops and looks at you.",
+    0xFF2D6BFF.toInt(), listOf(CoatInfo("Abyss", 0xFF000814.toInt(), 0xFF2D6BFF.toInt())),
+    listOf(PLAIN_ENV),
+    listOf(TrickInfo("wave", "Stop and look", ""), TrickInfo("bubbles", "Bubbles", "")),
+)
+
 val BOLT_INFO = CreatureInfo(
     8, "Bolt", "Five smart little robots with LED faces. Pick one.",
     "Tap it: it giggles (3 fast taps: it overheats). Drag it: you pick it up. Tap the floor: it goes there. Hold the screen: it scans your finger.",
@@ -215,7 +224,7 @@ val COSMO_INFO = CreatureInfo(
     styles = listOf("Cosmo", "Free Fall"),
 )
 
-val CREATURES: List<CreatureInfo> by lazy { BASE_CREATURES.filter { it.id !in RETIRED_CREATURES } + KIWI_INFO + GLOWY_INFO + REAPER_INFO + BOLT_INFO + GLOOP_INFO + COSMO_INFO + DROP_INFO }
+val CREATURES: List<CreatureInfo> by lazy { BASE_CREATURES.filter { it.id !in RETIRED_CREATURES } + KIWI_INFO + GLOWY_INFO + REAPER_INFO + DIVER_INFO + BOLT_INFO + GLOOP_INFO + COSMO_INFO + DROP_INFO }
 
 /** Droppy: a living drop of liquid, as big as the battery is full. Looks = liquids, coats = faces. */
 val DROP_INFO = CreatureInfo(

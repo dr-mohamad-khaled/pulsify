@@ -399,7 +399,7 @@ class StatueScene(private val context: Context) : Creature {
     private var texC = 0; private var texN = 0; private var texMR = 0
     private var loaded = ""
     private val scaleXYZ = FloatArray(3)
-    private val mvpR = FloatArray(16)
+    private val mvpR = FloatArray(16); private var floorY = 0f
     private var fbo = 0; private var fboTex = 0; private var depthRb = 0; private var fbW = 0; private var fbH = 0
     private val uni = HashMap<String, Int>()
     private val cuni = HashMap<String, Int>()
@@ -409,7 +409,7 @@ class StatueScene(private val context: Context) : Creature {
         aN = GLES20.glGetAttribLocation(prog, "aNrm"); aT = GLES20.glGetAttribLocation(prog, "aTan"); aU = GLES20.glGetAttribLocation(prog, "aUv")
         aJ = GLES20.glGetAttribLocation(prog, "aJ"); aW = GLES20.glGetAttribLocation(prog, "aW")
         for (n in listOf("uMVP", "uScale", "uSpin", "uSkin", "uB", "uCam", "uC", "uNm", "uMR", "uKeyDir", "uKeyCol", "uRimADir", "uRimACol", "uRimVDir", "uRimVCol",
-            "uGlintDir", "uGlint", "uEnv", "uLight", "uFaceOn", "uFaceA", "uFaceB", "uRefl")) uni[n] = GLES20.glGetUniformLocation(prog, n)
+            "uGlintDir", "uGlint", "uEnv", "uLight", "uFaceOn", "uFaceA", "uFaceB", "uRefl", "uFloorY")) uni[n] = GLES20.glGetUniformLocation(prog, n)
         compProg = Gl.program(CVS, CFS)
         for (n in listOf("uTex", "uMode", "uAlpha")) cuni[n] = GLES20.glGetUniformLocation(compProg, n)
         val ids = IntArray(1); GLES20.glGenBuffers(1, ids, 0); quadVbo = ids[0]
@@ -449,6 +449,12 @@ class StatueScene(private val context: Context) : Creature {
             vOff += 4 + nb * 16
         } else { bird.clear(); pivX = 0f; pivY = 0f; pivZ = 0f }
         stride = if (skinned) 28 else 20
+        // the lowest point of the model (its feet): the floor the mirror reflects in
+        run {
+            val src = ByteBuffer.wrap(bytes, vOff, nv * stride).order(ByteOrder.LITTLE_ENDIAN); var lo = 1f
+            for (i in 0 until nv) { val y = src.getShort(vOff + i * stride + 2) / 32767f; if (y < lo) lo = y }
+            floorY = lo * scaleXYZ[1]
+        }
         val vb = ByteBuffer.allocateDirect(nv * stride).order(ByteOrder.nativeOrder()); vb.put(bytes, vOff, nv * stride); vb.position(0)
         val iOff = vOff + nv * stride
         val ids = IntArray(2); GLES20.glGenBuffers(2, ids, 0); vbo = ids[0]; ibo = ids[1]
@@ -632,7 +638,10 @@ class StatueScene(private val context: Context) : Creature {
         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, ibo)
         if (look.rig == "crow") {
             // Crowawa stands on black glass: the same bird mirrored under the floor, faint and fading
-            Matrix.scaleM(mvpR, 0, mvp, 0, 1f, -1f, 1f)
+            // mirror about the floor under his feet: y -> 2 floor - y
+            Matrix.translateM(mvpR, 0, mvp, 0, 0f, 2f * floorY, 0f)
+            Matrix.scaleM(mvpR, 0, 1f, -1f, 1f)
+            GLES20.glUniform1f(u("uFloorY"), floorY)
             GLES20.glUniformMatrix4fv(u("uMVP"), 1, false, mvpR, 0)
             GLES20.glUniform3f(u("uCam"), cx, -cy, cz)
             GLES20.glUniform1f(u("uRefl"), .42f)
@@ -778,7 +787,7 @@ precision mediump float;
 #endif
 uniform sampler2D uC; uniform sampler2D uNm; uniform sampler2D uMR;
 uniform vec3 uCam; uniform vec3 uKeyDir; uniform vec3 uKeyCol; uniform vec3 uRimADir; uniform vec3 uRimACol;
-uniform vec3 uRimVDir; uniform vec3 uRimVCol; uniform vec3 uGlintDir; uniform float uGlint; uniform float uEnv; uniform float uLight; uniform float uRefl;
+uniform vec3 uRimVDir; uniform vec3 uRimVCol; uniform vec3 uGlintDir; uniform float uGlint; uniform float uEnv; uniform float uLight; uniform float uRefl; uniform float uFloorY;
 uniform float uFaceOn; uniform vec4 uFaceA; uniform vec4 uFaceB;
 varying vec3 vP; varying vec3 vN; varying vec4 vT; varying vec2 vUv; varying vec3 vR;
 const float PI = 3.14159265;
@@ -864,7 +873,7 @@ void main() {
   // ACES fit, then gamma
   c = clamp((c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14), 0.0, 1.0);
   // the mirror pass: dimmer, fading out away from the floor
-  if (uRefl > 0.0) c *= uRefl * exp(-max(vP.y, 0.0) * 2.2);
+  if (uRefl > 0.0) c *= uRefl * exp(-max(vP.y - uFloorY, 0.0) * 2.2);
   gl_FragColor = vec4(pow(c, vec3(1.0 / 2.2)), 1.0);
 }"""
 

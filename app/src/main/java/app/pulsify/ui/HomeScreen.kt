@@ -155,6 +155,13 @@ fun HomeScreen(state: AppState, onOpenStudio: () -> Unit, onSettings: () -> Unit
             val cr = app.pulsify.engine.creatureInfo(id) ?: continue
             item(key = "own_$id") {
                 Shelf(title, Modifier.enter(3)) {
+                    if (id == 5) item {
+                        // the diver opens the Deep Sea shelf
+                        val dv = app.pulsify.engine.DIVER_INFO
+                        PosterCard("thumbs/creature_${dv.id}.jpg", dv.name, dv.line, Color(dv.accent), live = state.isActive(dv.id)) {
+                            state.applyCharacter(dv.id); onOpenStudio()
+                        }
+                    }
                     itemsIndexed(cr.styles.ifEmpty { listOf(cr.name) }) { i, n ->
                         PosterCard("thumbs/creature_${cr.id}_$i.jpg", n, cr.line, Color(cr.accent), live = state.isActive(cr.id, i)) {
                             state.applyCharacter(cr.id); state.applyStyle(i); onOpenStudio()
@@ -405,4 +412,4 @@ private val FEATURED = listOf(
 private val DROP_CARD_COLORS = longArrayOf(0xFF6EC8FF, 0xFFFFB13B, 0xFFFF5A1F, 0xFF7CF25A, 0xFFD8DEE8, 0xFFB06BFF).map { it.toInt() }
 
 /** Creatures with a shelf of their own (Bots, Droppy, Deep Sea, Lost in Space), left out of "Creatures". */
-private val OWN_SHELF = setOf(8, app.pulsify.engine.DROP_ID, 5, app.pulsify.engine.COSMO_ID, 6)
+private val OWN_SHELF = setOf(8, app.pulsify.engine.DROP_ID, 5, app.pulsify.engine.COSMO_ID, 6, app.pulsify.engine.DIVER_ID)
