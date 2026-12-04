@@ -183,6 +183,14 @@ val DIVER_INFO = CreatureInfo(
     listOf(TrickInfo("wave", "Stop and look", ""), TrickInfo("bubbles", "Bubbles", "")),
 )
 
+val GHOST_INFO = CreatureInfo(
+    GHOST_ID, "Boo", "A ghost who lives to make you jump. Pick his colour and his eyes.",
+    "Touch him while he sleeps… Swipe: he's blown off the screen. Charging: he summons spirits.",
+    0xFFB8C8FF.toInt(), GHOST_BODIES, listOf(PLAIN_ENV),
+    listOf(TrickInfo("boo", "Boo!", ""), TrickInfo("back", "Turn his back", ""), TrickInfo("lurk", "Lurk", ""), TrickInfo("sleep", "Sleep", ""), TrickInfo("summon", "Summon", "")),
+    styles = GHOST_EYES.map { it.first + " eyes" },
+)
+
 val BOLT_INFO = CreatureInfo(
     8, "Bolt", "Five smart little robots with LED faces. Pick one.",
     "Tap it: it giggles (3 fast taps: it overheats). Drag it: you pick it up. Tap the floor: it goes there. Hold the screen: it scans your finger.",
@@ -224,7 +232,7 @@ val COSMO_INFO = CreatureInfo(
     styles = listOf("Cosmo", "Free Fall"),
 )
 
-val CREATURES: List<CreatureInfo> by lazy { BASE_CREATURES.filter { it.id !in RETIRED_CREATURES } + KIWI_INFO + GLOWY_INFO + REAPER_INFO + DIVER_INFO + BOLT_INFO + GLOOP_INFO + COSMO_INFO + DROP_INFO }
+val CREATURES: List<CreatureInfo> by lazy { BASE_CREATURES.filter { it.id !in RETIRED_CREATURES } + KIWI_INFO + GLOWY_INFO + REAPER_INFO + DIVER_INFO + GHOST_INFO + BOLT_INFO + GLOOP_INFO + COSMO_INFO + DROP_INFO }
 
 /** Droppy: a living drop of liquid, as big as the battery is full. Looks = liquids, coats = faces. */
 val DROP_INFO = CreatureInfo(

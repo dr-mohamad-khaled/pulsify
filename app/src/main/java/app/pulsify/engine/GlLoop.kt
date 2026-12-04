@@ -69,6 +69,7 @@ class GlLoop(
     /** Reaper: a super wallpaper on a black mirror stage. */
     private val reaper = ReaperScene(context)
     private val diver = DiverScene(context)
+    private val ghost = GhostScene(context)
     /** Mochi's 'Peachy' look: a squishy 2D peach bear drawn with Canvas. */
     val peachy = PeachyScene()
     /** The Shadows section: grins in the dark. */
@@ -81,7 +82,7 @@ class GlLoop(
     val drop = DropScene()
     /** By character id - 1 (Kitty, id 3, is retired; Bolt, id 8, is the robots in [bots]). */
     private val creatures: List<Creature?> = listOf(mochi, null, null, kiwi, glowy, null, null, null, gloop)
-    private val allCreatures: List<Creature> = creatures.filterNotNull() + astro + fish + aquarium + reaper + diver + peachy + shadow + bots + statue + drop
+    private val allCreatures: List<Creature> = creatures.filterNotNull() + astro + fish + aquarium + reaper + diver + ghost + peachy + shadow + bots + statue + drop
     /** The creature this frame wants: by character id, and for Kitty by style (1.. = 3D shapes). */
     private fun pick(): Creature? {
         if (input.character == 8) { bots.look = BOT_LOOKS[input.style.coerceIn(0, BOT_LOOKS.size - 1)]; return bots }
@@ -91,6 +92,7 @@ class GlLoop(
         // Reaper (character 6): a super wallpaper on a black mirror stage (Mischief is gone; old picks show Reaper)
         if (input.character == 6) return reaper
         if (input.character == DIVER_ID) return diver
+        if (input.character == GHOST_ID) return ghost
         if (input.character == DROP_ID) return drop
         if (input.character == COSMO_ID) return astro
         if (input.character == 5 && input.style == 3) return aquarium
@@ -633,7 +635,7 @@ class GlLoop(
         bots.room = input.world == BOT_ROOM_WORLD
         bots.overWorld = input.world != BOT_ROOM_WORLD && !(input.world == SOLID_WORLD && (input.bgColor and 0xFFFFFF) == 0)
         // Reaper and Shadows live on pure black: no sky or world under them
-        val ownWorld = showMainCreature && (active === shadow || active === reaper || active === diver)
+        val ownWorld = showMainCreature && (active === shadow || active === reaper || active === diver || active === ghost)
         if (ownWorld) {
             GLES20.glClearColor(0f, 0f, 0f, 1f); GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
         } else if (worldOn) {
@@ -653,14 +655,14 @@ class GlLoop(
             // Cosmo paints its own full-screen space: sliding the whole viewport would bare the screen edge
             // scenes that paint the whole screen themselves (space, super wallpapers, Reaper worlds, the tank) never slide:
             // sliding the viewport would bare a black strip at the screen edge during a swipe
-            val fills = c === astro || c === statue || c === shadow || c === aquarium || c === reaper || c === diver
+            val fills = c === astro || c === statue || c === shadow || c === aquarium || c === reaper || c === diver || c === ghost
             val px = if (fills) 0 else (lag * vw).toInt()
             if (px != 0) GLES20.glViewport(px, 0, vw, vh)
             c.draw(input)
             if (px != 0) GLES20.glViewport(0, 0, vw, vh)
             // these pals paint the whole screen themselves, so the sky's brightness never reached them:
             // the Studio brightness line scales their whole frame instead
-            if (c === statue || c === shadow || c === reaper || c === astro || c === diver) brightnessPass(input.brightness)
+            if (c === statue || c === shadow || c === reaper || c === astro || c === diver || c === ghost) brightnessPass(input.brightness)
         }
         if (buddies.feed != null) {
             try {

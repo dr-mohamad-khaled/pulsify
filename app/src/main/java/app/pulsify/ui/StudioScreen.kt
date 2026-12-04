@@ -149,7 +149,8 @@ fun StudioScreen(state: AppState, onBack: () -> Unit) {
             val id = state.character
             // Reaper lives on his own black stage (no look, world or time); the Gloop Gang only picks a plain colour (no time)
             val diver = id == app.pulsify.engine.DIVER_ID
-            val noWorld = id == app.pulsify.engine.COSMO_ID || id == app.pulsify.engine.SHADOW_ID || id == 6 || diver
+            val ghost = id == app.pulsify.engine.GHOST_ID
+            val noWorld = id == app.pulsify.engine.COSMO_ID || id == app.pulsify.engine.SHADOW_ID || id == 6 || diver || ghost
             // the Pharaohs (and the other statue wallpapers) light themselves: the time of day changes nothing there
             val noTime = noWorld || id == 9 || id == app.pulsify.engine.STATUE_ID
             buildList {

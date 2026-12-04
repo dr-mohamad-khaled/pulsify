@@ -211,6 +211,11 @@ fun HomeScreen(state: AppState, onOpenStudio: () -> Unit, onSettings: () -> Unit
         }
         item(key = "s194") {
             Shelf("Phantoms", Modifier.enter(4)) {
+                item {
+                    // Boo, the ghost, leads the spooky shelf
+                    val gi = app.pulsify.engine.GHOST_INFO
+                    PosterCard("thumbs/creature_${gi.id}.jpg", gi.name, gi.line, Color(gi.accent), live = state.isActive(gi.id)) { state.applyCharacter(gi.id); onOpenStudio() }
+                }
                 itemsIndexed(app.pulsify.engine.SHADOW_LOOKS) { i, l ->
                     PosterCard(
                         "thumbs/shadow_$i.jpg", l.name, "Touch it. Poke an eye. Leave it alone…", Color(l.line),
@@ -412,4 +417,4 @@ private val FEATURED = listOf(
 private val DROP_CARD_COLORS = longArrayOf(0xFF6EC8FF, 0xFFFFB13B, 0xFFFF5A1F, 0xFF7CF25A, 0xFFD8DEE8, 0xFFB06BFF).map { it.toInt() }
 
 /** Creatures with a shelf of their own (Bots, Droppy, Deep Sea, Lost in Space), left out of "Creatures". */
-private val OWN_SHELF = setOf(8, app.pulsify.engine.DROP_ID, 5, app.pulsify.engine.COSMO_ID, 6, app.pulsify.engine.DIVER_ID)
+private val OWN_SHELF = setOf(8, app.pulsify.engine.DROP_ID, 5, app.pulsify.engine.COSMO_ID, 6, app.pulsify.engine.DIVER_ID, app.pulsify.engine.GHOST_ID)

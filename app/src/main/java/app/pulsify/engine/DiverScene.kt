@@ -259,11 +259,15 @@ class DiverScene(private val context: Context) : Creature {
         lamp[2] = M[o + 8] * rx + M[o + 9] * ry + M[o + 10] * rz + M[o + 11]
         // the head's forward (-y) direction in the model, before the sprite turns it
         val fx = -M[o + 1]; val fy = -M[o + 5]; val fz = -M[o + 9]
+        // positions on the sprite, turned with it (the sprite is drawn rolled by -bank about its centre)
+        val rc = cos(-bank); val rs = sin(-bank)
         P.projectBox(lamp, sprOut)
-        val lu = cu + sprOut[0] * boxHalf; val lv = cv + sprOut[1] * boxHalf
+        var dx = sprOut[0] * boxHalf; var dy = sprOut[1] * boxHalf
+        val lu = cu + rc * dx - rs * dy; val lv = cv + rs * dx + rc * dy
         lamp[0] += fx * .5f; lamp[1] += fy * .5f; lamp[2] += fz * .5f
         P.projectBox(lamp, sprOut)
-        val au = cu + sprOut[0] * boxHalf; val av = cv + sprOut[1] * boxHalf
+        dx = sprOut[0] * boxHalf; dy = sprOut[1] * boxHalf
+        val au = cu + rc * dx - rs * dy; val av = cv + rs * dx + rc * dy
         val du = au - lu; val dv = av - lv; val len = hypot(du, dv)
         lamp[0] = lu; lamp[1] = lv
         // pointing at you or away: no beam to draw, just the lamp (or nothing, from behind)
