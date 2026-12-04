@@ -644,7 +644,7 @@ class StatueScene(private val context: Context) : Creature {
             GLES20.glUniform1f(u("uFloorY"), floorY)
             GLES20.glUniformMatrix4fv(u("uMVP"), 1, false, mvpR, 0)
             GLES20.glUniform3f(u("uCam"), cx, -cy, cz)
-            GLES20.glUniform1f(u("uRefl"), .42f)
+            GLES20.glUniform1f(u("uRefl"), .16f)
             GLES20.glDrawElements(GLES20.GL_TRIANGLES, icount, idxType, 0)
             GLES20.glClear(GLES20.GL_DEPTH_BUFFER_BIT)
             GLES20.glUniformMatrix4fv(u("uMVP"), 1, false, mvp, 0)
@@ -873,7 +873,7 @@ void main() {
   // ACES fit, then gamma
   c = clamp((c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14), 0.0, 1.0);
   // the mirror pass: dimmer, fading out away from the floor
-  if (uRefl > 0.0) c *= uRefl * exp(-max(vP.y - uFloorY, 0.0) * 2.2);
+  if (uRefl > 0.0) c *= uRefl * exp(-max(vP.y - uFloorY, 0.0) * 4.5);
   gl_FragColor = vec4(pow(c, vec3(1.0 / 2.2)), 1.0);
 }"""
 

@@ -88,6 +88,7 @@ class DiverScene(private val context: Context) : Creature {
     override fun touchUp(): Boolean { fingerOn = false; return true }
     override fun tapAt(nx: Float, ny: Float): Boolean {
         if (hypot(su(nx) - bodyU, sv(ny) - bodyV) < bodyR) { treadT = 3f; listener?.onBondXp(1); puff(8) }
+        else { goalT = 6f; goalZ = (pz * .5f).coerceIn(-.8f, .4f); val zc = D - goalZ; goalX = su(nx) * zc / S; goalY = (sv(ny) - shiftV()) * zc / S + camH }
         return true
     }
     override fun longPressAt(nx: Float, ny: Float): Boolean = true
@@ -110,13 +111,21 @@ class DiverScene(private val context: Context) : Creature {
         beatPulse = max(0f, beatPulse - dt * 3f)
         if (a.bpm in 60f..200f) bpm = a.bpm
 
-        // where to: his rounds (a slow figure-of-eight, near and far), or your finger
+        // where to: his rounds (a slow figure-of-eight, near and far, kept well inside the screen), or where
+        // you touched (he swims there, then circles it for a while)
         tour += dt * .09f * (if (music) (bpm / 120f).coerceIn(.8f, 1.4f) else 1f)
-        var tx = 1.15f * sin(tour); var tz = -.6f + .9f * sin(2f * tour); var ty = .62f + .22f * sin(tour * 1.7f + 1f)
-        if (fingerOn) {
-            // the point under your finger, at his depth
-            val zc = D - pz; tx = su(fnx) * zc / S; ty = (sv(fny) - shiftV()) * zc / S + camH; tz = pz
+        var tz = -.7f + .7f * sin(2f * tour)
+        var tx = .6f * xLim(tz) * sin(tour); var ty = camH + .5f * yLim(tz) * sin(tour * 1.7f + 1f)
+        if (fingerOn) { goalT = 6f; goalZ = (pz * .5f).coerceIn(-.8f, .4f); val zc = D - goalZ; goalX = su(fnx) * zc / S; goalY = (sv(fny) - shiftV()) * zc / S + camH }
+        goalT = max(0f, goalT - dt)
+        if (goalT > 0f) {
+            val near = hypot(goalX - px, goalY - py) < .25f
+            // arrived: a slow loop round the spot instead of hovering on it
+            val r = if (near) .22f else 0f
+            tx = goalX + r * sin(time * .9f); ty = goalY + r * .5f * cos(time * .9f); tz = goalZ
         }
+        // never into the corners: targets stay inside what the screen shows at that depth, and the walls push back
+        tx = tx.coerceIn(-xLim(tz) * .85f, xLim(tz) * .85f); ty = ty.coerceIn(camH - yLim(tz) * .8f, camH + yLim(tz) * .75f)
         treadT = max(0f, treadT - dt)
         val treading = treadT > 0f
         val dx = tx - px; val dy = ty - py; val dz = tz - pz
@@ -126,8 +135,12 @@ class DiverScene(private val context: Context) : Creature {
         if (dist > 1e-3f) { vx += (dx / dist * speed - vx) * k; vy += (dy / dist * speed - vy) * k; vz += (dz / dist * speed - vz) * k }
         if (treading) { vx *= exp(-dt * 2f); vy *= exp(-dt * 2f); vz *= exp(-dt * 2f) }
         px += vx * dt; py += vy * dt; pz += vz * dt
-        val lim = halfW * (D - pz) / S - .3f
-        px = px.coerceIn(-lim, lim); py = py.coerceIn(.05f, 1.45f); pz = pz.coerceIn(-2.2f, 1.2f)
+        // soft walls: near a side, top or bottom of the screen he is turned back before he gets there
+        val lx = xLim(pz); val ly = yLim(pz)
+        val ex = px / max(.1f, lx); val ey = (py - camH) / max(.1f, ly)
+        if (abs(ex) > .75f) vx -= kotlin.math.sign(ex) * (abs(ex) - .75f) * 4f * dt * 3f
+        if (abs(ey) > .7f) vy -= kotlin.math.sign(ey) * (abs(ey) - .7f) * 4f * dt * 3f
+        px = px.coerceIn(-lx * .95f, lx * .95f); py = py.coerceIn(camH - ly * .92f, camH + ly * .9f); pz = pz.coerceIn(-2.2f, .9f)
         // heading follows the way he moves (or turns to you while treading); banks into turns, pitches up and down
         val hv = hypot(vx, vz)
         val want = if (treading || hv < .05f) atan2(-px, D - pz) else atan2(vx, vz)
@@ -168,6 +181,10 @@ class DiverScene(private val context: Context) : Creature {
         if (bubbles.size > 60) bubbles.subList(0, bubbles.size - 60).clear()
     }
     private fun shiftV() = bottomInset * halfH * .9f
+    private var goalX = 0f; private var goalY = 0f; private var goalZ = 0f; private var goalT = 0f
+    /** How far from the middle he can be, sideways and up/down, at depth z and still be on screen (with his size). */
+    private fun xLim(z: Float) = max(.2f, halfW * (D - z) / S - .45f)
+    private fun yLim(z: Float) = max(.2f, halfH * (D - z) / S - .4f)
 
     // ---------------------------------------------------------------- draw
     private val vp = IntArray(4); private val sprOut = FloatArray(2); private val origin = floatArrayOf(0f, 0f, 0f)
