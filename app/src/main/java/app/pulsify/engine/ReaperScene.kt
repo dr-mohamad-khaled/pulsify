@@ -489,7 +489,7 @@ class ReaperScene(private val context: Context) : Creature {
     private fun behave(dt: Float) {
         val view = view()
         // only a held or flying reaper is turned as a whole; standing, he comes back upright
-        if (st != St.HELD && st != St.FLY) { swing = wrap(swing); swing += (0f - swing) * min(1f, dt * 5f); swingV = 0f }
+        if (st != St.HELD && st != St.FLY && !(st == St.JUMP && jumpStyle == J_FLIP && jumpPhase == 1)) { swing = wrap(swing); swing += (0f - swing) * min(1f, dt * 5f); swingV = 0f }
         // wobble after a shove (a damped spring about his feet) and the stumble step
         wobV += (-55f * wob - 6f * wobV) * dt; wob = (wob + wobV * dt).coerceIn(-.6f, .6f)
         tipV += (-50f * tip - 6f * tipV) * dt; tip = (tip + tipV * dt).coerceIn(-.4f, .4f)
@@ -697,19 +697,33 @@ class ReaperScene(private val context: Context) : Creature {
                 val dx = bw[0] - px
                 hdg += wrap((if (abs(dx) > .05f) atan2(dx, .5f) else view) - hdg) * min(1f, dt * 6f)
                 when (jumpPhase) {
-                    0 -> { squash = .14f * min(1f, stT / .12f); if (stT > .16f) { jumpPhase = 1; vy = sqrt(2f * 7.5f * jumpApex); play("Jump5", 0f, .1f, .02f); squash = -.08f } }
+                    0 -> { squash = .14f * min(1f, stT / .12f); if (stT > jumpCrouch) takeOff() }
                     1 -> {
                         vy -= 7.5f * dt; py += vy * dt
                         px += dx.coerceIn(-.6f, .6f) * dt * 1.5f
-                        if (gotBall.not() && ball == Ball.STOLEN && hypot(bw[0] - px, bw[1] - (py + .62f)) < .2f) {
-                            // caught it out of your hand
-                            gotBall = true; ball = Ball.HAND; ballK = 1f; fingerOn = fingerOn
+                        airT += dt
+                        if (jumpStyle == J_FLIP) swing = flipDir * 6.2832f * (airT / max(.2f, airTotal)).coerceIn(0f, 1f)
+                        if (gotBall.not() && ball == Ball.STOLEN && hypot(bw[0] - px, bw[1] - (py + JUMP_REACH[jumpStyle])) < .2f) {
+                            if (jumpStyle == J_KICK) {
+                                // a flying kick knocks it out of your fingers: it flies off and drifts back to him
+                                ball = Ball.LOOSE; ballT = 0f; bv[0] = sign(bw[0] - px + .01f) * 3.5f; bv[1] = 2.5f; bv[2] = 0f
+                                burstAt(bw[0], bw[1], bw[2], 12); shake = max(shake, .3f)
+                            } else { gotBall = true; ball = Ball.HAND; ballK = 1f }      // caught it out of your hand
                         }
-                        if (py <= 0f && vy < 0f) { py = 0f; vy = 0f; squash = .16f; jumpPhase = 2; stT = 0f; play("Alert", 1f, .15f) }
+                        if (py <= 0f && vy < 0f) {
+                            py = 0f; vy = 0f; squash = .16f; swing = 0f
+                            if (hopsLeft > 0 && !gotBall) { hopsLeft--; jumpPhase = 0; stT = 0f; jumpCrouch = .06f; return }
+                            jumpPhase = 2; stT = 0f; play("Alert", 1f, .15f)
+                        }
                     }
-                    else -> if (stT > .25f) {
+                    else -> if (stT > .2f + Random.nextFloat() * .01f) {
                         jumps++
-                        if (gotBall) { gotBall = false; anger = 1f; conjure(fast = true) } else { go(St.CHASE); if (jumps >= 3) shakeHead = 1f }
+                        if (gotBall) { gotBall = false; anger = 1f; conjure(fast = true) }
+                        else {
+                            go(St.CHASE)
+                            // missed: shakes his head, or stamps, or just glares
+                            when (Random.nextInt(3)) { 0 -> shakeHead = 1f; 1 -> { squash = .2f; shake = max(shake, .15f) }; else -> {} }
+                        }
                     }
                 }
             }
@@ -765,11 +779,31 @@ class ReaperScene(private val context: Context) : Creature {
         val p = piv3(M, m.optInt(arm + "Bone"), vec(m, arm + "Pivot")); tmpP[0] = p[0]; tmpP[1] = p[1]; tmpP[2] = p[2]
         rot3(M, ints(m, arm), tmpP, x, y, z, -side * a)
     }
+    // jump styles for grabbing at the fireball, never the same one twice in a row
+    private val J_REACH = 0; private val J_ONEARM = 1; private val J_SLASH = 2; private val J_FLIP = 3; private val J_KICK = 4; private val J_HOPS = 5
+    private val JUMP_REACH = floatArrayOf(.62f, .68f, .58f, .62f, .5f, .62f)       // how high above his feet he reaches
+    private var jumpStyle = 0; private var lastStyle = -1; private var jumpCrouch = .16f; private var hopsLeft = 0
+    private var airT = 0f; private var airTotal = 0f; private var flipDir = 1f; private var reachSide = 1f
     private fun startJump() {
         go(St.JUMP); jumpPhase = 0; gotBall = false
-        // he reaches about .62 above his feet with his hands up: a low fireball he can catch, a high one he misses
-        val need = bw[1] - .62f
-        jumpApex = if (need < .5f) max(.12f, need + .05f) else min(.45f, need - .18f)
+        var s: Int; do { s = Random.nextInt(6) } while (s == lastStyle); jumpStyle = s; lastStyle = s
+        hopsLeft = if (s == J_HOPS) 1 + Random.nextInt(2) else 0
+        jumpCrouch = .1f + Random.nextFloat() * .15f
+        flipDir = if (bw[0] > px) -1f else 1f
+        reachSide = if (bw[0] > px) -1f else 1f
+    }
+    private fun takeOff() {
+        // a low fireball he can catch, a high one he misses (by a little: it has to look like he nearly had it)
+        val reach = JUMP_REACH[jumpStyle]; val need = bw[1] - reach
+        jumpApex = if (hopsLeft > 0) .08f + Random.nextFloat() * .05f
+            else if (need < .5f) max(.12f, need + .05f) else min(.45f + (if (jumpStyle == J_FLIP) .1f else 0f), need - .12f - Random.nextFloat() * .12f)
+        jumpPhase = 1; airT = 0f; vy = sqrt(2f * 7.5f * jumpApex); airTotal = 2f * vy / 7.5f; squash = -.08f
+        when (if (hopsLeft > 0) J_REACH else jumpStyle) {
+            J_ONEARM -> play("Alert", .4f, .1f, force = true)
+            J_SLASH -> play("Slash", 1.7f, .1f, .55f, force = true)
+            J_KICK -> play("KickScreen", 1.5f, .08f, .45f, force = true)
+            else -> play("Jump5", 0f, .1f, .02f, force = true)
+        }
     }
 
     // ---------------------------------------------------------------- the fireball
@@ -909,7 +943,7 @@ class ReaperScene(private val context: Context) : Creature {
         }
 
         // lifted clips (hanging, flying) keep their hips at standing height: the scene moves him instead
-        liftOut = (name == "Jump5" && st != St.DOWN) || (st == St.FLY && (name == "Fall" || name == "Jump1"))
+        liftOut = (name == "Jump5" && st != St.DOWN) || (st == St.FLY && (name == "Fall" || name == "Jump1")) || (st == St.JUMP && (name == "Slash" || name == "KickScreen"))
         val hips = piv3(M, m.optInt("hipsBone"), vec(m, "hipsPivot"))
         val l = if (liftOut) max(0f, hips[2] - .305f) else 0f
         lift += (l - lift) * min(1f, dt * 20f)
@@ -940,6 +974,11 @@ class ReaperScene(private val context: Context) : Creature {
         rotLocal(M, ints(m, "head"), hb, vec(m, "headPivot"), 1f, 0f, 0f, headPitch * .65f * lookW + nod)
 
         // hanging by a hand or upside down by a foot: the arm(s) swing up over the head (down towards the floor)
+        if (st == St.JUMP && jumpPhase == 1 && jumpStyle == J_ONEARM && hopsLeft == 0) {
+            // stretches one arm up for it, the other flails
+            armUp(M, m, if (reachSide > 0f) "armL" else "armR", reachSide, 2.75f)
+            armUp(M, m, if (reachSide > 0f) "armR" else "armL", -reachSide, .9f + .5f * sin(time * 18f))
+        }
         if (st == St.HELD && grabPart >= 2) {
             val sw = .18f * sin(time * 7f)
             val up = 2.55f
