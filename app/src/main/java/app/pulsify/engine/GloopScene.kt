@@ -69,6 +69,8 @@ class GloopScene(context: Context) : CanvasCreature(context) {
     private class Candy(var x: Float, var y: Float, val c: Int) { var vy = 0f; var t = 0f }
     private class Fly(var x: Float, var y: Float, val owner: Any, val ph: Float) { var t = 0f }
 
+    /** The gang uses the whole screen, down to the bottom edge (above the Studio dock when it's open). */
+    private val gFloor: Float get() = H * (1f - bottomInset) - unit * .015f
     private val blobs = ArrayList<Blob>()
     private var count = -1
     private val fx = ArrayList<Fx>()
@@ -109,7 +111,7 @@ class GloopScene(context: Context) : CanvasCreature(context) {
             val d = GLOOP_TRAITS[(i + off) % 8]
             val R = m * (if (n == 1) .27f else if (n == 3) .18f else if (n == 5) .145f else .115f) * (.9f + Random.nextFloat() * .2f)
             var hx: Float; var hy: Float; var tries = 0
-            do { hx = rnd(R * 1.2f, W - R * 1.2f); hy = rnd(H * .14f + R, floorY - R); tries++ }
+            do { hx = rnd(R * 1.2f, W - R * 1.2f); hy = rnd(H * .14f + R, gFloor - R); tries++ }
             while (tries < 40 && blobs.any { hypot(it.hx - hx, it.hy - hy) < (it.R + R) * 1.25f })
             if (n == 1) { hx = W / 2; hy = H * .48f }
             blobs += Blob(d, R, hx, hy)
@@ -202,7 +204,7 @@ class GloopScene(context: Context) : CanvasCreature(context) {
     private fun startAct(b: Blob, type: String) {
         val a = Act(type, DUR[type] ?: 2.5f, if (Random.nextBoolean()) -1f else 1f); b.act = a
         val R = b.R
-        if (type == "roam") { b.hx = rnd(R * 1.2f, W - R * 1.2f); b.hy = rnd(H * .14f + R, floorY - R) }
+        if (type == "roam") { b.hx = rnd(R * 1.2f, W - R * 1.2f); b.hy = rnd(H * .14f + R, gFloor - R) }
         if (type == "peek") { a.ox = b.hx; a.oy = b.hy }
         if (type == "chomp") flies += Fly(if (Random.nextBoolean()) -20f else W + 20f, rnd(H * .2f, H * .6f), b, rnd(0f, TAU))
     }
@@ -242,7 +244,7 @@ class GloopScene(context: Context) : CanvasCreature(context) {
         }
         // candy falls and whoever reaches it first eats it
         candy?.let { c ->
-            c.t += dt; c.vy = min(c.vy + H * .4f * dt, H * .25f); c.y = min(c.y + c.vy * dt, floorY - H * .02f)
+            c.t += dt; c.vy = min(c.vy + H * .4f * dt, H * .25f); c.y = min(c.y + c.vy * dt, gFloor - H * .02f)
             for (b in blobs) if (hypot(b.cx - c.x, b.cy - c.y) < b.R * .9f && b.grabK < 0) {
                 candy = null; b.puff = .35f; b.happyT = 2f; burst(c.x, c.y, 14, intArrayOf(c.c, Color.WHITE))
                 repeat(4) { fx += Fx("heart", b.cx + rnd(-b.R, b.R) * .5f, b.cy - b.R, rnd(-20f, 20f), -rnd(50f, 90f), 1.4f, 0xFFFF6FAE.toInt()) }
@@ -284,7 +286,7 @@ class GloopScene(context: Context) : CanvasCreature(context) {
                 }
                 val peek = b.act?.type == "peek"
                 val mx = if (peek) -b.R * 2 else 4f; val Mx = if (peek) W + b.R * 2 else W - 4f
-                val top = 4f; val bot = floorY
+                val top = 4f; val bot = gFloor
                 for (q in b.pts) {
                     q.x += q.vx * h; q.y += q.vy * h
                     if (q.x < mx) { q.x = mx; q.vx = abs(q.vx) * .6f }
@@ -338,7 +340,7 @@ class GloopScene(context: Context) : CanvasCreature(context) {
             b.gx = candy!!.x; b.gy = candy!!.y; eye = "pop"; mouth = "open"; mo = .5f
         } else if (charging && b.grabK < 0 && ac == null) {
             // charging: they line up along the floor and pass the glowing battery around
-            val i = blobs.indexOf(b); b.gx = W * (.12f + .76f * (i + .5f) / blobs.size); b.gy = floorY - R * 1.05f; eye = "happy"; mouth = "open"; mo = .3f; blush = .8f
+            val i = blobs.indexOf(b); b.gx = W * (.12f + .76f * (i + .5f) / blobs.size); b.gy = gFloor - R * 1.05f; eye = "happy"; mouth = "open"; mo = .3f; blush = .8f
         } else if (b.grabK < 0) {
             if (ac == null) { b.actT -= dt; if (b.actT < 0) { b.actT = rnd(2.5f, 6f); startAct(b, SOLO.random()) } }
             if (b.cur > 0f) { val dx = b.cx - b.curX; val dy = b.cy - b.curY; val d = hypot(dx, dy) + 1f; b.gx = b.curX + dx / d * R * 2.4f; b.gy = b.curY + dy / d * R * 2.4f; eye = "pop" }
@@ -405,7 +407,7 @@ class GloopScene(context: Context) : CanvasCreature(context) {
     private fun groupThink(b: Blob, g: Group, dt: Float): E {
         val R = b.R; val e = E("n", "smile", .05f, 1f, 1f, .35f)
         when (g.type) {
-            "stack" -> { val order = blobs.sortedByDescending { it.R }; var y = floorY
+            "stack" -> { val order = blobs.sortedByDescending { it.R }; var y = gFloor
                 for (o in order) { y -= o.R * .95f; if (o === b) break; y -= o.R * .95f }
                 val i = order.indexOf(b); b.gx = W / 2 + sin(time * 2 + i) * R * .08f; b.gy = y; e.sy = .9f; e.sx = 1.08f
                 val topOne = i == order.size - 1; e.eye = if (topOne) "happy" else "squeeze"; e.mouth = if (topOne) "open" else "wavy"; e.mo = .4f }
@@ -414,7 +416,7 @@ class GloopScene(context: Context) : CanvasCreature(context) {
             "tag" -> { g.cool = max(0f, g.cool - dt * .5f); val chaser = g.a as Blob; val run = g.b as Blob
                 if (b === chaser) { b.gx = run.cx; b.gy = run.cy; e.mouth = "grin"; e.mo = .3f }
                 else { g.fleeT -= dt; if (g.fleeT < 0) { g.fleeT = 1.4f; val dx = b.cx - chaser.cx; val dy = b.cy - chaser.cy; val d = hypot(dx, dy) + 1f
-                        g.fx = clampF(b.cx + dx / d * W * .5f, R, W - R); g.fy = clampF(b.cy + dy / d * H * .4f + rnd(-H * .2f, H * .2f), H * .12f + R, floorY - R) }
+                        g.fx = clampF(b.cx + dx / d * W * .5f, R, W - R); g.fy = clampF(b.cy + dy / d * H * .4f + rnd(-H * .2f, H * .2f), H * .12f + R, gFloor - R) }
                     b.gx = g.fx; b.gy = g.fy; e.eye = "pop"; e.mouth = "open"; e.mo = .6f }
                 if (b === chaser && g.cool <= 0f && hypot(chaser.cx - run.cx, chaser.cy - run.cy) < (chaser.R + run.R) * 1.02f) {
                     g.a = run; g.b = chaser; g.cool = 1.2f; g.fleeT = 0f
@@ -469,7 +471,7 @@ class GloopScene(context: Context) : CanvasCreature(context) {
             c.restore()
         }
         // soft floor shadows
-        for (b in blobs) { val d = clampF((floorY - (b.cy + b.R)) / H, 0f, 1f); ink.ell(c, b.cx, floorY + 2f, b.R * (.9f - d * .5f), b.R * .12f * (1 - d * .5f), Color.BLACK, .35f * (1 - d)) }
+        for (b in blobs) { val d = clampF((gFloor - (b.cy + b.R)) / H, 0f, 1f); ink.ell(c, b.cx, gFloor + 2f, b.R * (.9f - d * .5f), b.R * .12f * (1 - d * .5f), Color.BLACK, .35f * (1 - d)) }
         for (b in blobs.sortedBy { it.cy }) drawBlob(c, b, music)
         // charging: the battery hops from one to the next like a hot potato
         if (charging && blobs.isNotEmpty() && candy == null) {

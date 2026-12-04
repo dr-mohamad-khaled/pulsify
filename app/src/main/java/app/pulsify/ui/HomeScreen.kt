@@ -100,7 +100,7 @@ fun HomeScreen(state: AppState, onOpenStudio: () -> Unit, onSettings: () -> Unit
     // (that listed every file in the app's thumbs folder on the main thread, mid-scroll)
     val have = remember { (try { ctx0.assets.list("thumbs") } catch (_: Exception) { null })?.toSet() ?: emptySet() }
     val cards = remember {
-        app.pulsify.engine.CREATURES.filter { it.id !in OWN_SHELF }.flatMap { cr ->
+        (listOfNotNull(app.pulsify.engine.creatureInfo(6)) + app.pulsify.engine.CREATURES.filter { it.id !in OWN_SHELF }).flatMap { cr ->
             if (cr.styles.size <= 1) listOf(Triple(cr, -1, cr.name))
             else cr.styles.mapIndexed { i, n -> Triple(cr, i, n) }.filter { (c, i, _) -> (c.id to i) !in app.pulsify.engine.RETIRED_STYLES }
         }
@@ -124,6 +124,19 @@ fun HomeScreen(state: AppState, onOpenStudio: () -> Unit, onSettings: () -> Unit
             Hero(state, onOpenStudio, onLoop = { loop = it }, loop = loop, live = live, modifier = Modifier.padding(horizontal = 14.dp).enter(2),
                 shared = heroLoop, paused = list.isScrollInProgress)
             Gap(36.dp)
+        }
+        item(key = "featured") {
+            // the picks, in the order we want people to meet them
+            Shelf("Featured", Modifier.enter(3)) {
+                items(FEATURED) { f ->
+                    PosterCard(f.thumb, f.name, "", Color(f.accent), live = if (f.sky >= 0) state.isActiveSky(f.sky) else state.isActive(f.id, f.style),
+                        sky = if (f.sky >= 0) f.sky else -1, sky2 = Color(f.accent)) {
+                        if (f.sky >= 0) { state.applyCharacter(0); state.applyVariant(f.sky) }
+                        else { state.applyCharacter(f.id); if (f.style >= 0) state.applyStyle(f.style) }
+                        onOpenStudio()
+                    }
+                }
+            }
         }
         item(key = "creatures") {
             // one card per look: a creature with several looks gets a card for each, so every one shows
@@ -185,16 +198,6 @@ fun HomeScreen(state: AppState, onOpenStudio: () -> Unit, onSettings: () -> Unit
                             "thumbs/statue_$i.jpg", l.name, "", Color(0xFFFFB36B),
                             live = state.isActive(app.pulsify.engine.STATUE_ID, i),
                         ) { state.applyCharacter(app.pulsify.engine.STATUE_ID); state.applyStyle(i); onOpenStudio() }
-                    }
-                }
-            }
-        }
-        item(key = "night_stage") {
-            // Reaper: a super wallpaper on a black mirror stage
-            Shelf("Night Stage", Modifier.enter(4)) {
-                item {
-                    PosterCard("thumbs/creature_6_0.jpg", "Reaper", "", Color(0xFF9D4EDD), live = state.isActive(6)) {
-                        state.applyCharacter(6); state.applyStyle(0); onOpenStudio()
                     }
                 }
             }
@@ -384,6 +387,19 @@ private fun CrashCard() {
         }
     }
 }
+
+/** One card on the Featured shelf: a pal and look, or a sky variant ([sky] >= 0). */
+private class Featured(val name: String, val thumb: String, val accent: Int, val id: Int = 0, val style: Int = -1, val sky: Int = -1)
+private val FEATURED = listOf(
+    Featured("Reaper", "thumbs/creature_6_0.jpg", 0xFF9D4EDD.toInt(), 6, 0),
+    Featured("Honey Droppy", "thumbs/creature_15_1.jpg", 0xFFFFB13B.toInt(), app.pulsify.engine.DROP_ID, 1),
+    Featured("Watercolors", "thumbs/sky_6.jpg", 0xFFFF6FB5.toInt(), sky = 6),
+    Featured("Gloop Gang", "thumbs/creature_9.jpg", 0xFF8EE03B.toInt(), 9),
+    Featured("Free Fall", "thumbs/creature_11_1.jpg", 0xFFCDB4FF.toInt(), app.pulsify.engine.COSMO_ID, 1),
+    Featured("Tink", "thumbs/creature_8_4.jpg", 0xFF7CFFB0.toInt(), 8, 4),
+    Featured("Crowawa", "thumbs/statue_9.jpg", 0xFFFFB36B.toInt(), app.pulsify.engine.STATUE_ID, 9),
+    Featured("Neon Grin", "thumbs/shadow_0.jpg", 0xFFFF2E7E.toInt(), app.pulsify.engine.SHADOW_ID, 0),
+)
 
 /** Accent per Droppy liquid card: water, honey, lava, slime, mercury, galaxy. */
 private val DROP_CARD_COLORS = longArrayOf(0xFF6EC8FF, 0xFFFFB13B, 0xFFFF5A1F, 0xFF7CF25A, 0xFFD8DEE8, 0xFFB06BFF).map { it.toInt() }
