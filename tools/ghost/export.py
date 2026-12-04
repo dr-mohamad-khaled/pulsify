@@ -73,14 +73,21 @@ def ss(a, b, t): t = np.clip((t - a) / (b - a), 0, 1); return t * t * (3 - 2 * t
 
 # ---- the rig (bone pivots in model space)
 xs = np.abs(x); armx = x.max() * .55
+# the arms are only what sticks out sideways at shoulder height: wider than the body there (measured below
+# and above the arms), and no higher than the crown or lower than the waist -- the first rig let the arm bones
+# take the sides of the head and of the robe, so raising the arms pulled the head square and lifted the hem
+band = (z > .45) & (z < .78)
+bodyw = max(np.percentile(xs[(z > .78) & (z < .82)], 99), np.percentile(xs[(z > .40) & (z < .44)], 99))
+ARM0 = float(bodyw) + .01
+print('body half-width at the shoulders', bodyw)
 eL, eR, mo = np.array(N(eyeL)), np.array(N(eyeR)), np.array(N(mouth))
 piv = {
     'root': [0, 0, .45], 'body': [0, 0, .45], 'head': [0, 0, .66],
-    'armL': [armx * .62, 0, float(np.median(z[x > armx]))], 'armR': [-armx * .62, 0, float(np.median(z[x < -armx]))],
+    'armL': [ARM0 + .02, 0, float(np.median(z[x > armx]))], 'armR': [-ARM0 - .02, 0, float(np.median(z[x < -armx]))],
     'hem': [0, 0, .25], 'jaw': [0, float(mo[1]) + .06, float(mo[2]) + .02],
 }
 w = np.zeros((len(P), 7))
-arm = ss(armx * .55, armx * .85, xs)
+arm = ss(ARM0, ARM0 + .07, xs) * ss(.40, .47, z) * ss(.86, .78, z)
 armL = arm * (x > 0); armR = arm * (x < 0)
 head = ss(.6, .72, z) * (1 - arm)
 hem = ss(.32, .12, z) * (1 - arm)

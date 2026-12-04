@@ -69,11 +69,16 @@ class GhostScene(private val context: Context) : Creature {
     private var flash = 0f
 
     override fun onSurfaceCreated() {
-        pet.create(); loaded = false
+        pet.create(); loaded = false; eyeTex = 0; pupilTex = 0; shutTex = 0; mouthTex = 0
         meta = try { JSONObject(context.assets.open("pets/ghost.json").bufferedReader().use { it.readText() }) } catch (_: Exception) { null }
     }
     override fun onSurfaceChanged(width: Int, height: Int) { w = max(1, width); h = max(1, height); val m = min(w, h).toFloat(); halfW = .5f * w / m; halfH = .5f * h / m }
-    override fun release() { pet.release(); loaded = false }
+    override fun release() {
+        pet.release(); loaded = false
+        val ids = intArrayOf(eyeTex, pupilTex, shutTex, mouthTex).filter { it != 0 }.toIntArray()
+        if (ids.isNotEmpty()) GLES20.glDeleteTextures(ids.size, ids, 0)
+        eyeTex = 0; pupilTex = 0; shutTex = 0; mouthTex = 0
+    }
     private var loaded = false
     private fun ensure() { if (!loaded || pet.loaded != "ghost") { pet.load("ghost"); loaded = true } }
 
@@ -88,11 +93,14 @@ class GhostScene(private val context: Context) : Creature {
     private fun onHim(nx: Float, ny: Float) = hypot(su(nx) - bodyU, sv(ny) - bodyV) < bodyR
     override fun touchDown(nx: Float, ny: Float): Boolean {
         // asleep (or creeping at the edge): any touch and he's in your face
+        lookU = su(nx); lookV = sv(ny); lookT = 1.5f
         if (st == St.SLEEP || (st == St.LURK && stT > .8f)) { scare(); return true }
         return true
     }
-    override fun touchMove(nx: Float, ny: Float): Boolean = true
+    override fun touchMove(nx: Float, ny: Float): Boolean { lookU = su(nx); lookV = sv(ny); lookT = 1.5f; return true }
     override fun touchUp(): Boolean = true
+    private var lookU = 0f; private var lookV = 0f; private var lookT = 0f
+    private var pupU = 0f; private var pupV = 0f
     override fun tapAt(nx: Float, ny: Float): Boolean {
         if (onHim(nx, ny) && (st == St.FLOAT || st == St.SUMMON)) { tinyBoo = 1f; listener?.onBondXp(1) }
         return true
@@ -130,11 +138,13 @@ class GhostScene(private val context: Context) : Creature {
         if (a.beat < .3f) beatArmed = true
         beatPulse = max(0f, beatPulse - dt * 3f)
         shake = max(0f, shake - dt * 1.8f); shU = shake * .06f * sin(time * 57f); shV = shake * .05f * cos(time * 49f)
-        flash = max(0f, flash - dt * 2.5f); tinyBoo = max(0f, tinyBoo - dt * 1.6f)
+        flash = max(0f, flash - dt * 2.5f); tinyBoo = max(0f, tinyBoo - dt * 1.6f); lookT = max(0f, lookT - dt)
 
         val bob = .05f * sin(time * 1.9f)
         var wantArmL = .25f + .12f * sin(time * 1.3f); var wantArmR = .25f + .12f * sin(time * 1.3f + 1.2f)
-        var wantJaw = .05f + .04f * sin(time * .9f); var wantEye = 1f; var wantBig = 1f; var wantYaw = 0f; var wantLean = 0f
+        // now and then he mutters or giggles to himself
+        val chat = if (sin(time * .37f) > .82f) .25f + .25f * abs(sin(time * 11f)) else 0f
+        var wantJaw = .03f + chat; var wantEye = 1f; var wantBig = 1f; var wantYaw = 0f; var wantLean = 0f
         var tx = 0f; var ty = .32f + bob; var tz = 0f; var k = 1.5f
         when (st) {
             St.FLOAT -> {
@@ -173,7 +183,8 @@ class GhostScene(private val context: Context) : Creature {
             St.RUSH -> { tx = 0f; tz = .6f; k = 4.5f; wantArmL = 1.2f; wantArmR = 1.2f; wantJaw = .6f; if (stT > .45f) scare() }
             St.SCARE -> {
                 // BOO: right up to the glass, mouth wide, eyes blazing, arms up
-                tx = 0f; tz = 2.45f; ty = .2f; k = 9f
+                // close, but framed: his face sits just above the middle of the screen
+                tz = 1.5f; tx = 0f; val zc = D - tz; ty = camH - .7f + .12f * zc / S; k = 9f
                 wantArmL = 1.9f; wantArmR = 1.9f; wantJaw = 1f; wantBig = 1.8f; wantLean = -.15f
                 if (stT > .9f) go(St.RETREAT)
             }
@@ -219,9 +230,9 @@ class GhostScene(private val context: Context) : Creature {
         val t = time
         // the hem ripples; the jaw opens; the arms rise; the head tilts; the whole sheet leans and sways
         rot3(M, intArrayOf(5), pv("hem"), 1f, 0f, 0f, .12f * sin(t * 3.1f)); rot3(M, intArrayOf(5), pv("hem"), 0f, 1f, 0f, .1f * sin(t * 2.3f + 1f))
-        rot3(M, intArrayOf(6), pv("jaw"), 1f, 0f, 0f, jaw * .55f)
+        rot3(M, intArrayOf(6), pv("jaw"), 1f, 0f, 0f, jaw * .18f)
         rot3(M, intArrayOf(3), pv("armL"), 0f, 1f, 0f, -armL); rot3(M, intArrayOf(4), pv("armR"), 0f, 1f, 0f, armR)
-        rot3(M, intArrayOf(2, 6), pv("head"), 0f, 1f, 0f, tilt); rot3(M, intArrayOf(2, 6), pv("head"), 1f, 0f, 0f, -.12f * jaw)
+        rot3(M, intArrayOf(2, 6), pv("head"), 0f, 1f, 0f, tilt); rot3(M, intArrayOf(2, 6), pv("head"), 1f, 0f, 0f, -.08f * jaw)
         rot3(M, intArrayOf(1, 2, 3, 4, 5, 6), pv("body"), 1f, 0f, 0f, lean); rot3(M, intArrayOf(1, 2, 3, 4, 5, 6), pv("body"), 0f, 1f, 0f, .06f * sin(t * 1.1f))
         // where the eyes and the mouth are now (the head carries them)
         for ((i, k) in listOf("eyeL", "eyeR").withIndex()) { val e = m.optJSONArray(k)!!; xf(M, 2, e.getDouble(0).toFloat(), e.getDouble(1).toFloat() - .02f, e.getDouble(2).toFloat(), eyeM[i]) }
@@ -291,24 +302,55 @@ class GhostScene(private val context: Context) : Creature {
         P.sprite(cu, cv, boxHalf, 0f, .93f)
         if (facing > .15f) {
             val vis = ((facing - .15f) / .4f).coerceIn(0f, 1f)
-            val er = kB * .045f * eyeBig
+            ensureFaceTex()
+            val er = kB * .06f * eyeBig
+            // the pupils follow your finger (or you), lazily
+            val wantPu: Float; val wantPv: Float
+            if (lookT > 0f) { wantPu = (lookU - bodyU) * .08f; wantPv = (lookV - (bodyV + .2f * kB)) * .08f } else { wantPu = .15f * sin(time * .5f); wantPv = .05f * sin(time * .37f) }
+            pupU += (wantPu.coerceIn(-.28f, .28f) - pupU) * .12f; pupV += (wantPv.coerceIn(-.18f, .18f) - pupV) * .12f
             for (i in 0..1) {
                 P.projectBox(eyeM[i], sprOut); val u = cu + sprOut[0] * boxHalf; val v = cv + sprOut[1] * boxHalf
+                val flip = if (i == 0) 1f else -1f                  // the angry lids slope down towards the nose
                 if (eyeOpen > .1f) {
-                    P.quad(13f, u, v, er * 2.8f, er * 2.8f * eyeOpen, 0f, r(eye), g(eye), b(eye), .75f * vis * eyeOpen)
-                    P.quad(13f, u, v, er * .9f, er * .9f * eyeOpen, 0f, 1f, 1f, 1f, .85f * vis * eyeOpen)
-                } else P.quad(13f, u, v - er * .2f, er * 1.6f, er * .25f, 0f, r(eye), g(eye), b(eye), .35f * vis)   // shut: a thin line
-                // mirrored in the floor
-                P.quad(13f, u, 2f * vFloor - v, er * 2.4f, er * 2.4f, 0f, r(eye), g(eye), b(eye), .18f * vis * eyeOpen * exp(-py))
+                    P.quad(13f, u, v, er * 1.9f, er * 1.9f, 0f, r(eye), g(eye), b(eye), .28f * vis * eyeOpen * (.8f + .4f * (eyeBig - 1f)))
+                    P.texQuad(eyeTex, u, v, er * flip, er * eyeOpen, vis)
+                    P.texQuad(pupilTex, u + pupU * er, v + pupV * er * eyeOpen, er * .55f, er * .55f * eyeOpen * (1f - .3f * (eyeBig - 1f)), vis)
+                } else P.texQuad(shutTex, u, v - er * .15f, er * flip, er * .5f, vis * .9f)      // asleep: shut
+                P.quad(13f, u, 2f * vFloor - v, er * 1.8f, er * 1.8f, 0f, r(eye), g(eye), b(eye), .14f * vis * eyeOpen * exp(-py))
             }
-            if (jaw > .2f) {
+            // the mouth: the carved grin, until he opens it -- then a real dark mouth, fangs and all
+            val open = ((jaw - .08f) / .5f).coerceIn(0f, 1f)
+            if (open > 0f) {
                 P.projectBox(mouthM, sprOut); val u = cu + sprOut[0] * boxHalf; val v = cv + sprOut[1] * boxHalf
-                P.quad(13f, u, v, kB * .1f * jaw, kB * .05f * jaw, 0f, r(eye), g(eye), b(eye), .5f * (jaw - .2f) * vis)
+                val mw = kB * (.15f + .03f * open) * (1f + .25f * (eyeBig - 1f)); val mh = kB * (.02f + .1f * open) * (1f + .3f * (eyeBig - 1f))
+                P.texQuad(mouthTex, u, v - mh * .35f, mw, mh, vis * min(1f, open * 3f))
             }
         }
         // the scare: a flash of his eye colour over everything
         if (flash > 0f) P.quad(13f, 0f, 0f, halfW * 2.4f, halfH * 2.4f, 0f, r(eye), g(eye), b(eye), .18f * flash)
         P.endFx()
+    }
+
+    // ---------------------------------------------------------------- the face, painted per eye colour
+    private var eyeTex = 0; private var pupilTex = 0; private var shutTex = 0; private var mouthTex = 0; private var faceFor = 0
+    private fun ensureFaceTex() {
+        if (eyeTex != 0 && faceFor == eye) return
+        val ids = intArrayOf(eyeTex, pupilTex, shutTex, mouthTex).filter { it != 0 }.toIntArray()
+        if (ids.isNotEmpty()) GLES20.glDeleteTextures(ids.size, ids, 0)
+        eyeTex = upload(GhostFace.eye(eye)); pupilTex = upload(GhostFace.pupil()); shutTex = upload(GhostFace.shut(eye)); mouthTex = upload(GhostFace.mouth(eye))
+        faceFor = eye
+    }
+    private fun upload(bmp: android.graphics.Bitmap): Int {
+        val ids = IntArray(1); GLES20.glGenTextures(1, ids, 0); val t = ids[0]
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, t)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+        val flip = android.graphics.Matrix().apply { preScale(1f, -1f) }
+        val up = android.graphics.Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, flip, false)
+        android.opengl.GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, up, 0); up.recycle(); bmp.recycle()
+        return t
     }
 
     /** A jagged bolt from the top of the screen to a point on the floor, and the flash where it lands. */
