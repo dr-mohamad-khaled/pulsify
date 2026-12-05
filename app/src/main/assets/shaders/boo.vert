@@ -1,4 +1,4 @@
-// Boo: the painted ghost as a deforming mesh. Positions are in "art px" (the 744x726 cut of the painting, y down).
+// Boo: the painted ghost as a deforming mesh. Positions are in "art px" (the 770x726 front view, y down).
 attribute vec2 aP;
 uniform vec4 uMap;     // xy: art px at the box centre, z: art px -> clip, w: 1 = mirror (reflection pass)
 uniform vec2 uArm;     // left / right arm raise (radians)
@@ -14,12 +14,12 @@ void main() {
     vec2 p = aP;
     float t = uWave.z;
     // arms: cloth sleeves turning about the shoulders, curling a little more toward the tip
-    vec2 pl = vec2(200., 298.), pr = vec2(520., 294.);
+    vec2 pl = vec2(197., 294.), pr = vec2(573., 294.);
     // the sleeves: everything within a cone around each arm's axis, out from the shoulder
-    vec2 al = normalize(vec2(20., 236.) - pl), ar = normalize(vec2(724., 228.) - pr);
+    vec2 al = normalize(vec2(17., 228.) - pl), ar = normalize(vec2(753., 228.) - pr);
     vec2 ql = p - pl, qr = p - pr;
-    float wl = smoothstep(.5, .8, dot(ql, al) / (length(ql) + 1e-3)) * smoothstep(-25., 25., dot(ql, al));
-    float wr = smoothstep(.5, .8, dot(qr, ar) / (length(qr) + 1e-3)) * smoothstep(-25., 25., dot(qr, ar));
+    float wl = smoothstep(.4, .85, dot(ql, al) / (length(ql) + 1e-3)) * smoothstep(-25., 25., dot(ql, al));
+    float wr = smoothstep(.4, .85, dot(qr, ar) / (length(qr) + 1e-3)) * smoothstep(-25., 25., dot(qr, ar));
     float dl = clamp(length(p - pl) / 175., 0., 1.4), dr = clamp(length(p - pr) / 195., 0., 1.4);
     float fl = .02 * sin(t * 3.1 + dl * 2.5) * dl, fr = .02 * sin(t * 2.9 + dr * 2.5 + 1.3) * dr;
     p = mix(p, rot(p, pl, (uArm.x + fl) * (.55 + .45 * dl)), wl);
@@ -29,11 +29,11 @@ void main() {
     p.x += hw * (uWave.x * 20. * sin(t * 2.1 - p.y * .03 + p.x * .011) + uWave.y * 120.);
     p.y += hw * hw * uWave.x * 9. * sin(t * 2.6 + p.x * .034);
     // the face slides toward where he looks, so the round head seems to turn
-    vec2 fd = (p - vec2(318., 205.)) / vec2(175., 125.);
+    vec2 fd = (p - vec2(385., 205.)) / vec2(175., 125.);
     float fw = exp(-dot(fd, fd) * 1.6);
     p += uLook * vec2(15., 8.) * fw;
     // breathing, squash/stretch and lean, all about the bottom of the sheet
-    vec2 b = vec2(372., 700.);
+    vec2 b = vec2(385., 700.);
     vec2 q = p - b;
     float br = 1. + uWave.w * .012 * smoothstep(700., 100., p.y);
     q *= vec2(uBodyK.x / br, uBodyK.y * br);

@@ -1,6 +1,6 @@
 import numpy as np, cv2
 from scipy import ndimage as nd
-a=np.load('a.npy'); col=np.load('col.npy'); sock=np.load('sock.npy')
+a=np.load('a_s.npy'); col=np.load('col_s.npy'); sock=np.load('sock_s.npy')
 sock=nd.binary_dilation(sock,iterations=2)
 soft=cv2.GaussianBlur(sock.astype(np.float32),(0,0),1.2)
 # closed-eye skin: inpaint the sockets (a bit wider) with the surrounding skin, then smooth the patch
@@ -26,7 +26,7 @@ idx=nd.distance_transform_edt(pad[...,3]==0,return_distances=False,return_indice
 alpha=pad[...,3].copy(); pad=pad[idx[0],idx[1]]; pad[...,3]=alpha; rgba=pad
 cv2.imwrite('body.png',cv2.cvtColor(rgba,cv2.COLOR_RGBA2BGRA),[cv2.IMWRITE_PNG_COMPRESSION,9])
 # lid texture: face box only
-fx0,fy0,fx1,fy1=200,110,440,240
+fx0,fy0,fx1,fy1=265,110,505,240
 sd=nd.distance_transform_edt(~sock)-nd.distance_transform_edt(sock)
 df=np.clip(0.5-sd/24.0,0,1).astype(np.float32)
 sk=up(skin)[fy0*S:fy1*S,fx0*S:fx1*S]; sm=np.clip(up(df),0,1)[fy0*S:fy1*S,fx0*S:fx1*S]

@@ -39,7 +39,8 @@ val GHOST_EYES = listOf("Blood" to 0xFFFF2A2A.toInt(), "Ember" to 0xFFFF7A1A.toI
  *  - Charging: arms up, he summons spirits; lightning strikes the floor around him.
  *  - Music: he bobs, waves and sings along. Tap him: a little boo of his own.
  *
- * He is the owner's painting itself (assets/puppets/boo/body.png, cut out of it), on a deforming grid mesh
+ * He is the owner's painting itself, turned to face you (its near half mirrored about his face, tools/ghost/sym.py),
+ * cut out (assets/puppets/boo/body.png) and put on a deforming grid mesh
  * (shaders/boo.vert): the sleeves turn about the shoulders, the hem flutters and trails, the face slides toward
  * where he looks. shaders/boo.frag opens the jaw (the lower face slides down over a dark mouth; the fangs stay up),
  * draws the eyes (glowing orbs that follow you, widen, and close under lids of his own skin) and tints him.
@@ -311,7 +312,7 @@ class GhostScene(private val context: Context) : Creature {
         val need = (boxHalf * 2f * mm).toInt(); if (need > sprNeed || need < sprNeed * .45f) sprNeed = need
         P.ensureSprite(min(2048, sprNeed))
         // where the eyes look: your finger, or around the room
-        faceU = cu + (310f - CX) * K * kB; faceV = cv + (CY - 200f) * K * kB; bodyR = 300f * K * kB
+        faceU = cu; faceV = cv + (CY - 200f) * K * kB; bodyR = 300f * K * kB
         val lx: Float; val ly: Float
         if (lookT > 0f) {
             val dx = lookU - faceU; val dy = lookV - faceV; val l = hypot(dx, dy) + .3f
@@ -393,16 +394,16 @@ class GhostScene(private val context: Context) : Creature {
     }
 
     private companion object {
-        // the painting's cut: 744 x 726 art px (the texture holds it at 2 px per art px)
-        const val AW = 744f; const val AH = 726f; const val NX = 62; const val NY = 62
-        const val CX = 372f; const val CY = 380f        // the sprite box's centre, in art px
+        // the front view made from the painting (tools/ghost/sym.py): 770 x 726 art px (the texture holds it at 2 px per art px)
+        const val AW = 770f; const val AH = 726f; const val NX = 62; const val NY = 62
+        const val CX = 385f; const val CY = 380f        // the sprite box's centre, in art px
         const val BOX = 560f                            // art px from that centre to the box's edge
         const val K = .00108f                           // world units per art px
         const val HEM_Y = 706f                          // the tip of his hem, in art px
         const val ANCHOR_Y = (HEM_Y - CY) * K + .05f    // (CX, CY) sits this high above his position
         const val FACE_Y = ANCHOR_Y + (CY - 200f) * K   // his face, above his position
-        const val HALF_W = 372f * K
+        const val HALF_W = 385f * K
         const val SCARE_Z = 1.4f
-        val EYES = arrayOf(250f to 183f, 368f to 180f)
+        val EYES = arrayOf(323f to 178f, 447f to 178f)
     }
 }
