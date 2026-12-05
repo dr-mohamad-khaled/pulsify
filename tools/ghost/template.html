@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>Boo preview</title>
+<style>
+html,body{margin:0;height:100%;background:#000;color:#fff;font-family:"Plus Jakarta Sans",Inter,system-ui,sans-serif;overflow:hidden}
+#wrap{display:flex;height:100%;align-items:center;justify-content:center;gap:28px}
+#phone{position:relative;height:min(94vh,900px);aspect-ratio:9/19.5;border-radius:34px;overflow:hidden;background:#000;box-shadow:0 0 0 1px #1E192B,0 0 0 9px #0b0910}
+canvas{width:100%;height:100%;display:block;touch-action:none}
+#panel{width:250px;display:flex;flex-direction:column;gap:14px}
+h1{font-size:22px;margin:0}
+.sub{color:#9E96B0;font-size:13px;line-height:1.45;margin:0}
+.lab{font-size:11px;letter-spacing:.12em;color:#9E96B0;text-transform:uppercase;margin-bottom:6px}
+.row{display:flex;flex-wrap:wrap;gap:6px}
+button{background:rgba(30,25,43,.75);border:1px solid #2a2340;color:#fff;border-radius:999px;padding:7px 12px;font:600 12px inherit;cursor:pointer}
+button.on{background:#CDB4FF;color:#0D0A14;border-color:#CDB4FF}
+.dot{width:22px;height:22px;border-radius:50%;padding:0;border:2px solid #2a2340}
+.dot.on{border-color:#fff}
+@media (max-width:700px){#wrap{flex-direction:column;gap:10px}#phone{height:72vh}#panel{width:92vw}}
+</style></head><body>
+<div id="wrap">
+<div id="phone"><canvas id="c"></canvas></div>
+<div id="panel">
+<div><h1>Boo</h1><p class="sub">Move your finger or mouse: his eyes follow it. Tap him for a little boo. Drag sideways fast to blow him off the screen. While he sleeps, touch him.</p></div>
+<div><div class="lab">Tricks</div><div class="row" id="tricks"></div></div>
+<div><div class="lab">States</div><div class="row" id="modes"></div></div>
+<div><div class="lab">Body</div><div class="row" id="bodies"></div></div>
+<div><div class="lab">Eyes</div><div class="row" id="eyes"></div></div>
+</div></div>
+<script id="vs" type="x-shader">__VERT__</script>
+<script id="fs" type="x-shader">__FRAG__</script>
+<script>
+const BODIES=[["Sheet","#F2F4F8"],["Ectoplasm","#BFFFD0"],["Spectral","#BFE6FF"],["Wraith","#DCCBFF"],["Ash","#A9A9B3"],["Blood","#FFC2C2"]];
+const EYES=[["Blood","#FF2A2A"],["Ember","#FF7A1A"],["Toxic","#7CFF2E"],["Ice","#4FD8FF"],["Void","#B05CFF"],["Gold","#FFC94A"]];
+const hex=h=>[1,3,5].map(i=>parseInt(h.substr(i,2),16)/255);
+let bodyI=0, eyeI=0;
+const cv=document.getElementById('c'), gl=cv.getContext('webgl',{premultipliedAlpha:true,antialias:false,alpha:false});
+function sh(t,s){const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);if(!gl.getShaderParameter(o,gl.COMPILE_STATUS))throw gl.getShaderInfoLog(o);return o}
+function prog(v,f,attrs){const p=gl.createProgram();gl.attachShader(p,sh(gl.VERTEX_SHADER,v));gl.attachShader(p,sh(gl.FRAGMENT_SHADER,f));attrs.forEach((a,i)=>gl.bindAttribLocation(p,i,a));gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw gl.getProgramInfoLog(p);const u={};const n=gl.getProgramParameter(p,gl.ACTIVE_UNIFORMS);for(let i=0;i<n;i++){const a=gl.getActiveUniform(p,i);u[a.name]=gl.getUniformLocation(p,a.name)}return{p,u}}
+const boo=prog(document.getElementById('vs').text,document.getElementById('fs').text,['aP']);
+// compositing: the sprite, its reflection on the black glass, soft glows
+const fx=prog(`attribute vec2 aQ;uniform vec4 uR;varying vec2 vT;void main(){vT=aQ*.5+.5;gl_Position=vec4(mix(uR.xy,uR.zw,vT),0.,1.);}`,
+`precision mediump float;uniform sampler2D uS;uniform float uMode;uniform vec4 uC;uniform float uFeet;varying vec2 vT;
+void main(){ if(uMode<.5){gl_FragColor=texture2D(uS,vT)*uC.a;}
+ else if(uMode<1.5){ vec2 t=vec2(vT.x,1.-vT.y); float d=max(0.,uFeet-t.y); float f=exp(-d*7.)*step(t.y,uFeet+.002); gl_FragColor=texture2D(uS,t)*uC.a*f;}
+ else { vec2 q=vT*2.-1.; float g=exp(-dot(q,q)*3.); gl_FragColor=vec4(uC.rgb,1.)*uC.a*g; } }`,['aQ']);
+const qb=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,qb);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
+// the mesh: a grid over the painting
+const AW=744,AH=726,NX=62,NY=62;
+const vb=[],ib=[];
+for(let j=0;j<=NY;j++)for(let i=0;i<=NX;i++)vb.push(i/NX*AW,j/NY*AH);
+for(let j=0;j<NY;j++)for(let i=0;i<NX;i++){const a=j*(NX+1)+i,b=a+1,c=a+NX+1,d=c+1;ib.push(a,c,b,b,c,d)}
+const mb=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,mb);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(vb),gl.STATIC_DRAW);
+const ibuf=gl.createBuffer();gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ibuf);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(ib),gl.STATIC_DRAW);
+function loadTex(src){return new Promise(r=>{const im=new Image();im.onload=()=>{const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,im);[gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T].forEach(p=>gl.texParameteri(gl.TEXTURE_2D,p,gl.CLAMP_TO_EDGE));gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.generateMipmap(gl.TEXTURE_2D);r(t)};im.src=src})}
+const SP=2048; const st=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,st);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,SP,SP,0,gl.RGBA,gl.UNSIGNED_BYTE,null);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);[gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T].forEach(p=>gl.texParameteri(gl.TEXTURE_2D,p,gl.CLAMP_TO_EDGE));
+const fb=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,st,0);gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+
+// ---------------- behaviour (mirrors GhostScene.kt) ----------------
+const S={st:'FLOAT',t:0,time:0,x:0,y:0,z:0,armL:.25,armR:.25,jaw:0,eo:1,wide:0,scare:0,alpha:1,eyeA:1,lean:0,lag:0,lastX:0,lookX:0,lookY:0,look:[0,0],lookT:0,next:9,side:1,exitDir:1,tiny:0,flash:0,shake:0,beat:0,beats:0,music:false,summon:false,pop:false};
+const go=s=>{S.st=s;S.t=0};
+function scare(){go('SCARE');S.shake=1;S.flash=1}
+const H=()=>cv.height/Math.min(cv.width,cv.height)*.5, Wd=()=>cv.width/Math.min(cv.width,cv.height)*.5;
+const lerp=(a,b,k)=>a+(b-a)*Math.min(1,k);
+function update(dt){
+  S.time+=dt;S.t+=dt;const T=S.time;
+  S.shake=Math.max(0,S.shake-dt*1.8);S.flash=Math.max(0,S.flash-dt*2.5);S.tiny=Math.max(0,S.tiny-dt*1.6);S.lookT=Math.max(0,S.lookT-dt);
+  if(S.music){const ph=(T*112/60)%1; if(ph<S.lastPh){S.beat=1;S.beats++} S.lastPh=ph} S.beat=Math.max(0,S.beat-dt*3);
+  let aL=.22+.1*Math.sin(T*1.3),aR=.22+.1*Math.sin(T*1.3+1.2),jaw=0,eo=1,wide=0,sc=0,alpha=1,eyeA=1,lean=0;
+  const chat=Math.sin(T*.37)>.85?.12+.12*Math.abs(Math.sin(T*11)):0; jaw=chat;
+  let tx=0,ty=.05*Math.sin(T*1.9),tz=0,k=1.5;
+  const xl=z=>Math.max(.2,Wd()*(1+z)-.45);
+  switch(S.st){
+   case 'FLOAT': tx=.12*Math.sin(T*.21); tz=-.12+.1*Math.sin(T*.13);
+     if(S.music){ty+=.06*S.beat;aL=.35+.6*(S.beats%2==0?S.beat:0);aR=.35+.6*(S.beats%2==1?S.beat:0);jaw=.15+.35*Math.abs(Math.sin(T*7.3))*(.5+.5*Math.sin(T*1.7));lean=.12*Math.sin(T*Math.PI*112/60)}
+     if(S.summon){go('SUMMON');break}
+     S.next-=dt; if(S.next<=0&&!S.music){S.next=10+Math.random()*9;const r=Math.floor(Math.random()*3);r==0?go('VANISH'):r==1?startLurk():go('SLEEP')} break;
+   case 'SLEEP': ty=-.08+.025*Math.sin(T*1.2);tx=S.x;tz=S.z;k=.8;eo=0;aL=aR=.05;jaw=0;lean=.06*Math.sin(T*.6); if(S.t>20||S.music||S.summon)scare(); break;
+   case 'VANISH': // fades into the dark, leaving only his eyes… which blink out too, then BOO
+     tx=S.x;tz=S.z; alpha=Math.max(0,1-S.t/1.2); eyeA=S.t<3.2?1:0; if(S.t>2.6&&S.t<2.8)eo=0; aL=aR=.4; if(S.t>4.2){S.x=0;S.z=.9;scare()} break;
+   case 'LURK': { const e=xl(-.2)+.05; tx=S.side*(e-Math.min(.18,S.t*.035));tz=-.2;aL=S.side>0?1:.15;aR=S.side<0?1:.15;lean=-S.side*.1; if(S.t>5)go('RUSH'); break;}
+   case 'RUSH': tx=0;tz=.45;k=4.5;aL=aR=.8;jaw=.5;wide=.5; if(S.t>.45)scare(); break;
+   case 'SCARE': tx=0;tz=.55;ty=.02;k=9;aL=aR=.95;jaw=1;wide=1;sc=1;lean=0; if(S.t>.95)go('RETREAT'); break;
+   case 'RETREAT': tx=0;tz=0;k=1.2;jaw=.3+.25*Math.abs(Math.sin(T*14));sc=Math.max(0,1-S.t); if(S.t>1.6){go('FLOAT');S.next=9+Math.random()*8} break;
+   case 'SUMMON': ty=.12+.04*Math.sin(T*2);aL=1.0+.12*Math.sin(T*5);aR=1.0+.12*Math.sin(T*5+2);jaw=.25+.2*Math.abs(Math.sin(T*3));wide=.35; if(!S.summon)go('FLOAT'); break;
+   case 'EXIT': tx=S.exitDir*(xl(S.z)+1.4);tz=S.z;k=5;lean=-S.exitDir*.25; if(Math.abs(S.x)>xl(S.z)+1.0){S.pop=Math.random()<.35;go('AWAY')} break;
+   case 'AWAY': tx=S.x;tz=S.z;alpha=0;eyeA=0; if(S.t>.9){ if(S.pop){S.pop=false;S.x=0;S.z=.9;scare()} else {S.x=-S.exitDir*(xl(0)+1.2);go('ENTER')} } break;
+   case 'ENTER': tx=0;tz=0;k=1.4;aL=aR=.6;lean=S.exitDir*.15; if(Math.abs(S.x)<.05)go('FLOAT'); break;
+  }
+  if(S.tiny>0){jaw=Math.max(jaw,S.tiny*.65);aL=Math.max(aL,S.tiny*1.1);aR=Math.max(aR,S.tiny*1.1);wide=Math.max(wide,.5*S.tiny)}
+  // blinks
+  const bl=(T%4.3)<.13&&S.st!='SLEEP'; if(bl)eo=Math.min(eo,.05);
+  const kk=Math.min(1,dt*k); S.x+=(tx-S.x)*kk; S.y+=(ty-S.y)*Math.min(1,dt*3); S.z+=(tz-S.z)*kk;
+  const pk=Math.min(1,dt*((S.st=='SCARE'||S.st=='RUSH')?14:4));
+  S.armL+=(aL-S.armL)*pk;S.armR+=(aR-S.armR)*pk;S.jaw+=(jaw-S.jaw)*pk;S.wide+=(wide-S.wide)*pk;S.scare+=(sc-S.scare)*pk;
+  S.eo+=(eo-S.eo)*Math.min(1,dt*(bl?30:6)); S.alpha+=(alpha-S.alpha)*Math.min(1,dt*(alpha<S.alpha?2.5:6)); S.eyeA+=(eyeA-S.eyeA)*Math.min(1,dt*8);
+  S.lean+=(lean-S.lean)*Math.min(1,dt*3);
+  const v=(S.x-S.lastX)/Math.max(dt,1e-4); S.lastX=S.x; S.lag+= (Math.max(-.3,Math.min(.3,-v*.10))-S.lag)*Math.min(1,dt*6);
+  // where the eyes look
+  let lx,ly; if(S.lookT>0){lx=S.lookX;ly=S.lookY}else{lx=.35*Math.sin(T*.5);ly=.2*Math.sin(T*.37)}
+  S.look[0]+=(lx-S.look[0])*Math.min(1,dt*8);S.look[1]+=(ly-S.look[1])*Math.min(1,dt*8);
+}
+function startLurk(){S.side=Math.random()<.5?1:-1;go('LURK')}
+
+// ---------------- draw ----------------
+let texB,texL; let ghost={u:0,v:0,r:1};
+function rect(u,v,hw,hh){const W=Wd(),Hh=H();return[(u-hw)/W,(v-hh)/Hh,(u+hw)/W,(v+hh)/Hh]}
+function draw(){
+  const T=S.time, W=Wd(), Hh=H();
+  const scale=(.82+S.z*.9)*1.0;                // screen units per 744 art px of width… roughly
+  const kPx=scale/700;                         // screen units per art px
+  const shU=S.shake*.05*Math.sin(T*57), shV=S.shake*.04*Math.cos(T*49);
+  const floorV=-Hh*.58;
+  let bottomV=floorV+.16+S.y;   // where the hem's tip floats
+  { const c=Math.max(0,Math.min(1,S.z/.55)); bottomV+= (.12-(bottomV+(706-200)*kPx))*c*c; }   // close up, his face comes to the middle
+  // art px (372,380) is the box centre; the hem tip (y≈706) sits at bottomV
+  const cu=S.x*W*.9+shU, cvv=bottomV+(706-380)*kPx+shV;
+  const boxPx=560, boxHalf=boxPx*kPx;
+  // 1) him into the sprite
+  gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.viewport(0,0,SP,SP);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+  gl.useProgram(boo.p);const u=boo.u;
+  gl.bindBuffer(gl.ARRAY_BUFFER,mb);gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ibuf);
+  gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,texB);gl.uniform1i(u.uTex,0);
+  gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,texL);gl.uniform1i(u.uLid,1);
+  gl.uniform2f(u.uSize,1024,1024);
+  gl.uniform4f(u.uMap,372,380,1/boxPx,0);
+  gl.uniform2f(u.uArm,S.armL,S.armR);
+  const flut=S.st=='SLEEP'?.35:(1+.6*S.beat);
+  gl.uniform4f(u.uWave,flut,S.lag,T%600,Math.sin(T*1.9));
+  gl.uniform2f(u.uLook,S.look[0],S.look[1]);
+  const sq=1+.06*S.beat+.05*S.scare, st2=1-.04*S.beat+.06*S.scare;
+  gl.uniform4f(u.uBodyK,1/Math.sqrt(st2)*(S.st=='SCARE'?1.04:1),st2,S.lean,S.jaw);
+  gl.uniform4f(u.uFace,S.jaw,S.eo,S.wide,S.scare);
+  const bc=hex(BODIES[bodyI][1]), ec=hex(EYES[eyeI][1]); const gk=1+.12*S.beat;
+  gl.uniform3f(u.uBody,bc[0]*gk,bc[1]*gk,bc[2]*gk);gl.uniform3f(u.uEye,ec[0],ec[1],ec[2]);
+  gl.uniform2f(u.uAlpha,S.alpha,S.eyeA);
+  gl.drawElements(gl.TRIANGLES,ib.length,gl.UNSIGNED_SHORT,0);
+  gl.disableVertexAttribArray(0);
+  // 2) the screen
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,cv.width,cv.height);gl.clearColor(0,0,0,1);gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+  gl.useProgram(fx.p);gl.bindBuffer(gl.ARRAY_BUFFER,qb);gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
+  gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,st);gl.uniform1i(fx.u.uS,0);
+  const q=(m,r,c,a,feet)=>{gl.uniform1f(fx.u.uMode,m);gl.uniform4f(fx.u.uR,...r);gl.uniform4f(fx.u.uC,c[0],c[1],c[2],a);gl.uniform1f(fx.u.uFeet,feet||0);gl.drawArrays(gl.TRIANGLE_STRIP,0,4)};
+  // a pool of his light on the black glass
+  const hgt=Math.max(0,bottomV-floorV);
+  q(2,rect(cu,floorV,.5*scale,.05*scale),bc,(.16+.3*S.flash)*Math.exp(-hgt*3)*S.alpha);
+  // his reflection: the sprite mirrored about the floor
+  const feet=(bottomV-(cvv-boxHalf))/(2*boxHalf);
+  q(1,rect(cu,2*floorV-cvv,boxHalf,boxHalf),[1,1,1],.2*Math.exp(-hgt*2.2),feet);
+  q(0,rect(cu,cvv,boxHalf,boxHalf),[1,1,1],1);
+  // his eyes light the dark a little
+  if(S.eo>.2){for(const e of [[250,183],[368,180]]){const eu=cu+(e[0]-372)*kPx,ev=cvv-(e[1]-380)*kPx;q(2,rect(eu,ev,.09*scale*(1+.4*S.wide),.07*scale*(1+.4*S.wide)),ec,.10*S.eyeA*S.eo*(1+S.scare))}}
+  if(S.flash>0)q(2,rect(0,0,W*2.6,Hh*2.6),ec,.16*S.flash);
+  gl.disableVertexAttribArray(0);
+  ghost={u:cu,v:cvv+(380-420)*kPx,r:300*kPx};
+}
+// ---------------- input ----------------
+function su(e){const r=cv.getBoundingClientRect();return[((e.clientX-r.left)/r.width-.5)*2*Wd(),(.5-(e.clientY-r.top)/r.height)*2*H()]}
+let down=null;
+cv.addEventListener('pointermove',e=>{const [x,y]=su(e);const dx=x-ghost.u,dy=y-ghost.v;const l=Math.hypot(dx,dy)+.3;S.lookX=Math.max(-1,Math.min(1,dx/l*1.3));S.lookY=Math.max(-1,Math.min(1,-dy/l*1.3));S.lookT=1.5});
+cv.addEventListener('pointerdown',e=>{const [x,y]=su(e);down={x,y,t:performance.now()};if(S.st=='SLEEP'||(S.st=='LURK'&&S.t>.8))scare()});
+cv.addEventListener('pointerup',e=>{if(!down)return;const [x,y]=su(e);const dx=x-down.x,dt=performance.now()-down.t;
+  if(Math.abs(dx)>.35&&dt<500){ if(!['SCARE','EXIT','AWAY'].includes(S.st)){S.exitDir=Math.sign(dx);go('EXIT')} }
+  else if(Math.hypot(x-ghost.u,y-ghost.v)<ghost.r&&(S.st=='FLOAT'||S.st=='SUMMON'))S.tiny=1;
+  down=null});
+// ---------------- panel ----------------
+function btns(id,list,fn){const el=document.getElementById(id);list.forEach(([n,f])=>{const b=document.createElement('button');b.textContent=n;b.onclick=()=>fn(b,f);el.appendChild(b)})}
+btns('tricks',[['Boo!',()=>scare()],['Vanish',()=>go('VANISH')],['Peek from edge',()=>startLurk()],['Sleep',()=>go('SLEEP')],['Blown away',()=>{S.exitDir=1;go('EXIT')}]],(b,f)=>{S.summon=false;S.music=false;document.querySelectorAll('#modes button').forEach(x=>x.classList.remove('on'));f()});
+btns('modes',[['Music',()=>{S.music=!S.music;return S.music}],['Charging',()=>{S.summon=!S.summon;return S.summon}]],(b,f)=>{const on=f();b.classList.toggle('on',on);if(on&&S.st!='FLOAT'&&S.st!='SUMMON')go('FLOAT')});
+function dots(id,list,set){const el=document.getElementById(id);list.forEach(([n,c],i)=>{const b=document.createElement('button');b.className='dot'+(i==0?' on':'');b.title=n;b.style.background=c;b.onclick=()=>{set(i);el.querySelectorAll('.dot').forEach(x=>x.classList.remove('on'));b.classList.add('on')};el.appendChild(b)})}
+dots('bodies',BODIES,i=>bodyI=i);dots('eyes',EYES,i=>eyeI=i);
+// ---------------- run ----------------
+function resize(){const r=cv.getBoundingClientRect(),d=Math.min(2,devicePixelRatio||1);cv.width=Math.round(r.width*d);cv.height=Math.round(r.height*d)}
+addEventListener('resize',resize);
+const params=new URLSearchParams(location.search);
+Promise.all([loadTex('body.png'),loadTex('lid.png')]).then(([a,b])=>{texB=a;texL=b;resize();
+  if(params.has('shot')){const S0=JSON.parse(JSON.stringify(S));window.shoot=(state,t,opts)=>{Object.assign(S,JSON.parse(JSON.stringify(S0)),opts||{});if(state)go(state);for(let i=0;i<Math.round(t*60);i++)update(1/60);draw();return true};window.ready=true;return}
+  let last=performance.now();(function loop(now){const dt=Math.min(.05,(now-last)/1000);last=now;update(dt);draw();requestAnimationFrame(loop)})(last)});
+</script></body></html>

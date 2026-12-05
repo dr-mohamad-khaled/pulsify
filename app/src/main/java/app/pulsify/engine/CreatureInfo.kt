@@ -185,9 +185,9 @@ val DIVER_INFO = CreatureInfo(
 
 val GHOST_INFO = CreatureInfo(
     GHOST_ID, "Boo", "A ghost who lives to make you jump. Pick his colour and his eyes.",
-    "Touch him while he sleeps… Swipe: he's blown off the screen. Charging: he summons spirits.",
+    "His eyes follow your finger. Touch him while he sleeps… Swipe: he's blown off the screen. Charging: he summons spirits.",
     0xFFB8C8FF.toInt(), GHOST_BODIES, listOf(PLAIN_ENV),
-    listOf(TrickInfo("boo", "Boo!", ""), TrickInfo("back", "Turn his back", ""), TrickInfo("lurk", "Lurk", ""), TrickInfo("sleep", "Sleep", ""), TrickInfo("summon", "Summon", "")),
+    listOf(TrickInfo("boo", "Boo!", ""), TrickInfo("vanish", "Vanish", ""), TrickInfo("lurk", "Peek from the edge", ""), TrickInfo("sleep", "Sleep", ""), TrickInfo("summon", "Summon", "")),
     styles = GHOST_EYES.map { it.first + " eyes" },
 )
 
