@@ -3,6 +3,7 @@ name: Site captures
 on:
   push:
     branches: [site-screens-2]
+    paths: [ci/capture4.sh]
   workflow_dispatch:
 
 permissions:
