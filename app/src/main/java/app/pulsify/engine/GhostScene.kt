@@ -32,8 +32,9 @@ val GHOST_EYES = listOf("Blood" to 0xFFFF2A2A.toInt(), "Ember" to 0xFFFF7A1A.toI
 /**
  * Boo: a ghost on a black mirror floor whose one aim in life is to make you jump.
  *  - Now and then he fades into the dark until only his eyes are left… they blink out… and BOO, he's at the glass.
- *  - Or he slips off to a side, peeks in from the edge, creeping… then rushes you.
- *  - Or he falls asleep, floating low — touch him and he wakes up screaming in your face.
+ *  - Or he lurks just outside the screen: his head tilted in round a side edge, hanging upside down from the top,
+ *    or only his eyes over the bottom edge. He creeps, ducks out, sometimes shows up at another edge to fool you,
+ *    then shoots to the middle of the screen with a BOO (at once if you touch the screen while he lurks).
  *  - Swipe: he's blown off the screen that way, then floats back in from the other side (sometimes he pops up
  *    right in front of you instead).
  *  - Charging: arms up, he summons spirits; lightning strikes the floor around him.
@@ -59,17 +60,18 @@ class GhostScene(private val context: Context) : Creature {
     private val D = 3.6f; private val camH = .55f
     private var S = 1f; private var shake = 0f; private var shU = 0f; private var shV = 0f
 
-    private enum class St { FLOAT, SLEEP, VANISH, LURK, RUSH, SCARE, RETREAT, SUMMON, EXIT, AWAY, ENTER }
+    private enum class St { FLOAT, VANISH, LURK, RUSH, SCARE, RETREAT, SUMMON, EXIT, AWAY, ENTER }
     private var st = St.FLOAT; private var stT = 0f
     private var px = 0f; private var py = .15f; private var pz = 0f
     private var nextAct = 9f; private var time = 0f
-    private var side = 1f; private var exitDir = 1f; private var popScare = false; private var tinyBoo = 0f
+    private var exitDir = 1f; private var popScare = false; private var tinyBoo = 0f
     // the pose dials
     private var armL = .22f; private var armR = .22f; private var jaw = 0f; private var lean = 0f
     private var eyeOpen = 1f; private var wide = 0f; private var scareK = 0f; private var alpha = 1f; private var eyeA = 1f
     // music
-    private var music = false; private var beatPulse = 0f; private var beatArmed = true; private var beats = 0
+    private var music = false
     private var charging = false
+    private var danceT = 0f; private var danceSq = 0f; private var danceRot = 0f; private var shownRot = 0f
     private var body = GHOST_BODIES[0]; private var eye = GHOST_EYES[0].second
 
     private class Bolt(val x: Float, val z: Float, val seed: Int) { var t = 0f }
@@ -140,7 +142,7 @@ class GhostScene(private val context: Context) : Creature {
     override fun touchDown(nx: Float, ny: Float): Boolean {
         lookU = su(nx); lookV = sv(ny); lookT = 1.5f
         // asleep (or creeping at the edge): any touch and he's in your face
-        if (st == St.SLEEP || (st == St.LURK && stT > .8f)) scare()
+        if (st == St.LURK && lurkPh >= 1 && (ov > .5f || spots[spotI] == 4)) rush()
         return true
     }
     override fun touchMove(nx: Float, ny: Float): Boolean { lookU = su(nx); lookV = sv(ny); lookT = 1.5f; return true }
@@ -150,16 +152,31 @@ class GhostScene(private val context: Context) : Creature {
         return true
     }
     override fun longPressAt(nx: Float, ny: Float): Boolean = true
-    override fun greet() { if (st == St.FLOAT) tinyBoo = .7f }
+    /** Unlocked: if he was lurking on the lock screen, now he gets you. */
+    override fun greet() {
+        if (wakeLurk) { wakeLurk = false; if (st == St.LURK) { rush(); return } }
+        if (st == St.FLOAT) tinyBoo = .7f
+    }
     override fun swiped(dir: Float, fast: Boolean) {
-        if (st == St.SCARE || st == St.EXIT || st == St.AWAY) return
+        if (st == St.SCARE || st == St.EXIT || st == St.AWAY || st == St.LURK || st == St.RUSH) return
         exitDir = if (dir == 0f) 1f else sign(dir); exitFast = fast; go(St.EXIT)
     }
     private var exitFast = false
-    override fun screenOn(locked: Boolean) { if (st == St.FLOAT && Random.nextFloat() < .3f) { popScare = true; go(St.AWAY) } }
+    /** Screen on over the lock screen: he's already lurking, somewhere new every time (a side, the top, the bottom,
+     *  or just his eyes in the dark), and waits there for the unlock. */
+    override fun screenOn(locked: Boolean) {
+        if (st == St.SCARE || st == St.RUSH || st == St.SUMMON) return
+        if (!locked) { if (st == St.FLOAT && Random.nextFloat() < .35f) startLurk(); return }
+        var t: Int; do { t = Random.nextInt(5) } while (t == wakeSpot); wakeSpot = t
+        wakeLurk = true; nSpots = 1; spots[0] = t; lastSpot = t; spotI = 0
+        alpha = 1f; eyeA = 1f; jaw = 0f; scareK = 0f; wide = 0f
+        if (t == 4) { ov = 0f; px = (Random.nextFloat() - .5f) * .6f; pz = -.2f; lurkPh = 2; phT = 0f; holdT = 1e9f; go(St.LURK) }
+        else { ov = 1f; lurkPh = 1; phT = .55f; nextSpotSetup(); holdT = 1e9f; depth = peekDepth(t) - 40f; go(St.LURK) }
+    }
+    private var wakeLurk = false; private var wakeSpot = -1
     override fun perform(trick: String): Boolean {
         when (trick) {
-            "boo" -> scare(); "vanish", "back" -> go(St.VANISH); "lurk" -> startLurk(); "sleep" -> go(St.SLEEP)
+            "boo" -> scare(); "vanish", "back" -> go(St.VANISH); "lurk", "sleep" -> startLurk()
             "summon" -> { summonUntil = time + 10f; go(St.SUMMON) }
             else -> return false
         }
@@ -167,7 +184,36 @@ class GhostScene(private val context: Context) : Creature {
     }
     private var summonUntil = -9f
     private fun scare() { go(St.SCARE); shake = 1f; flash = 1f; listener?.onBondXp(1) }
-    private fun startLurk() { side = if (Random.nextBoolean()) 1f else -1f; go(St.LURK) }
+    // ---- lurking just outside the screen
+    // spots: 0 left edge, 1 right edge, 2 hanging upside down from the top, 3 eyes over the bottom edge
+    private val spots = IntArray(3); private var nSpots = 1; private var spotI = 0
+    private var lurkPh = 0; private var phT = 0f; private var holdT = 3f
+    private var depth = -320f; private var spotX = 0f; private var lastSpot = -1
+    /** How much the lurking pose (screen space, tilted) wins over his normal place in the room. */
+    private var ov = 0f
+    private var lFaceU = 0f; private var lFaceV = 0f; private var lRot = 0f
+    private var rushFrom = 0f; private var rushRot = 0f
+    private fun startLurk() {
+        nSpots = if (Random.nextFloat() < .45f) 2 else 1
+        for (i in 0 until nSpots) { var t: Int; do { t = Random.nextInt(4) } while (t == lastSpot || (i > 0 && t == spots[i - 1])); spots[i] = t; lastSpot = t }
+        spotI = 0; lurkPh = 0; phT = 0f; go(St.LURK)
+    }
+    private fun nextSpotSetup() { spotX = (Random.nextFloat() - .5f) * (if (spots[spotI] >= 2) .5f else .7f); holdT = 2.6f + Random.nextFloat() * 1.8f; depth = -320f }
+    private fun rush() { if (spots[spotI] == 4) { alpha = 1f; eyeA = 1f; px = 0f; pz = SCARE_Z; py = camH + (.12f - shiftV()) * (D - pz) / S - FACE_Y; ov = 0f; wakeLurk = false; scare(); return }
+        rushFrom = ov; rushRot = lRot; go(St.RUSH); px = 0f; pz = SCARE_Z; py = camH + (.12f - shiftV()) * (D - pz) / S - FACE_Y; shake = max(shake, .3f) }
+    /** Where his face is (screen units) and its tilt, for a spot [d] art px in from the edge. */
+    private fun spotPose(type: Int, d: Float, t: Float, sz: Float) {
+        val yB = -halfH + bottomInset * halfH * 1.8f + .02f
+        when (type) {
+            0, 1 -> { val sd = if (type == 0) -1f else 1f
+                lRot = sd * (.45f + .06f * sin(t * 1.3f)); lFaceU = sd * (halfW - d * sz); lFaceV = spotX * .6f + .03f * sin(t * .9f) }
+            2 -> { lRot = PI_F + .13f * sin(t * 1.1f); lFaceU = spotX + .03f * sin(t * .7f); lFaceV = halfH - d * sz }
+            else -> { lRot = .07f * sin(t * .8f); lFaceU = spotX; lFaceV = yB + d * sz }
+        }
+    }
+    /** The art px he shows at each spot when peeking, and how far he creeps in. */
+    private fun peekDepth(type: Int) = when (type) { 0, 1 -> -62f; 2 -> 95f; else -> 2f }
+    private fun creepDepth(type: Int) = when (type) { 0, 1 -> 2f; 2 -> 135f; else -> 34f }
 
     // ---------------------------------------------------------------- update
     override fun update(dt: Float, input: SceneInput) {
@@ -178,9 +224,8 @@ class GhostScene(private val context: Context) : Creature {
         charging = input.charging || time < summonUntil
         val a = input.audio
         music = a.source != app.pulsify.core.AudioFrame.Source.NONE
-        if (music && beatArmed && a.beat > .6f) { beatArmed = false; beatPulse = 1f; beats++ }
-        if (a.beat < .3f) beatArmed = true
-        beatPulse = max(0f, beatPulse - dt * 3f)
+        danceSq = 0f; danceRot = 0f
+        if (music && st == St.FLOAT) danceT += dt else danceT = 0f
         shake = max(0f, shake - dt * 1.8f); shU = shake * .05f * sin(time * 57f); shV = shake * .04f * cos(time * 49f)
         flash = max(0f, flash - dt * 2.5f); tinyBoo = max(0f, tinyBoo - dt * 1.6f); lookT = max(0f, lookT - dt)
 
@@ -194,23 +239,31 @@ class GhostScene(private val context: Context) : Creature {
             St.FLOAT -> {
                 tx = .22f * sin(time * .21f); tz = -.25f + .2f * sin(time * .13f)
                 if (music) {
-                    // dancing: bobs on the beat, waves one arm then the other, sings along
-                    ty += .06f * beatPulse
-                    wantL = .35f + .6f * (if (beats % 2 == 0) beatPulse else 0f); wantR = .35f + .6f * (if (beats % 2 == 1) beatPulse else 0f)
-                    wantJaw = .15f + .35f * abs(sin(time * 7.3f)) * (.5f + .5f * sin(time * 1.7f)); wantLean = .12f * sin(time * 5.86f)
+                    // dancing to his own beat (116 bpm): a new move every bar of four
+                    val bp = danceT * (116f / 60f); val bi = bp.toInt(); val ph = bp - bi
+                    val pulse = exp(-ph * 6f); val sw = sin(PI_F * bp)
+                    tx = 0f; tz = -.1f; ty += .05f * pulse
+                    wantJaw = .12f + .45f * abs(sin(PI_F * 2f * bp)) * (if (bi % 2 == 0) 1f else .5f)
+                    when ((bi / 4) % 5) {
+                        0 -> { // sway: side to side, the arm on the high side up
+                            tx = .16f * sw; wantLean = .22f * sw; wantL = .35f + .6f * max(0f, sw); wantR = .35f + .6f * max(0f, -sw) }
+                        1 -> { // raise the roof: both arms up, pumping on every beat
+                            ty += .07f * pulse; wantL = .95f + .3f * sin(PI_F * 2f * bp); wantR = .95f + .3f * sin(PI_F * 2f * bp + PI_F); wantWide = .3f * pulse }
+                        2 -> { // bounce: squashes down on the beat, springs up between
+                            ty += .14f * abs(sw); danceSq = .14f * pulse - .08f * abs(sw); wantL = .15f + .8f * pulse; wantR = wantL }
+                        3 -> { // the spin: one full turn on beats two and three
+                            val sp = ((bp % 4f - 1f) / 1.6f).coerceIn(0f, 1f); danceRot = 2f * PI_F * (sp * sp * (3f - 2f * sp))
+                            wantL = .6f; wantR = .6f; ty += .06f * sin(PI_F * sp) }
+                        else -> { // glide: slides across the floor, leaning into it, the sheet streaming
+                            tx = .3f * sin(PI_F * bp / 2f); wantLean = -.28f * cos(PI_F * bp / 2f); wantL = .3f + .4f * pulse; wantR = .6f - .3f * pulse }
+                    }
                 }
                 if (charging) { go(St.SUMMON); return }
                 nextAct -= dt
                 if (nextAct <= 0f && !music) {
                     nextAct = 10f + Random.nextFloat() * 9f
-                    when (Random.nextInt(3)) { 0 -> go(St.VANISH); 1 -> startLurk(); else -> go(St.SLEEP) }
+                    if (Random.nextInt(3) == 0) go(St.VANISH) else startLurk()
                 }
-            }
-            St.SLEEP -> {
-                // floating low, eyes shut, breathing; he wakes on his own after a while — with a scare
-                ty = .04f + .025f * sin(time * 1.2f); tx = px; tz = pz; k = .8f
-                wantEye = 0f; wantL = .05f; wantR = .05f; wantJaw = 0f; wantLean = .06f * sin(time * .6f)
-                if (stT > 20f || music || charging) scare()
             }
             St.VANISH -> {
                 // he fades into the dark until only his eyes are left… they blink out… BOO
@@ -220,13 +273,37 @@ class GhostScene(private val context: Context) : Creature {
                 if (stT > 4.2f) { px = 0f; pz = SCARE_Z * .7f; scare() }
             }
             St.LURK -> {
-                // off to one side, half of him past the edge, eyes on you, creeping in
-                val edge = seeHalf(-.3f) - .12f
-                tx = side * (edge - min(.25f, stT * .05f)); tz = -.3f
-                wantL = if (side > 0) 1f else .15f; wantR = if (side < 0) 1f else .15f; wantLean = -side * .1f
-                if (stT > 5f) go(St.RUSH)
+                tx = px; tz = pz; phT += dt
+                val type = spots[spotI]
+                if (type == 4) {
+                    // only his eyes, hanging in the dark, slowly blinking, watching you
+                    wantAlpha = 0f; wantEyeA = 1f; alpha = 0f; ty = .25f + .04f * sin(time * .9f)
+                    if ((time % 5.2f) < .18f) wantEye = 0f
+                    wantL = .3f; wantR = .3f; wantJaw = 0f
+                } else when (lurkPh) {
+                    0 -> { wantAlpha = 0f; wantEyeA = 0f; if (phT > .5f) { lurkPh = 1; phT = 0f; ov = 1f; alpha = 1f; eyeA = 1f; nextSpotSetup() } }   // he slips away
+                    1 -> { // creeps into view
+                        val e = (phT / .9f).coerceIn(0f, 1f); val ee = 1f - (1f - e) * (1f - e) * (1f - e)
+                        depth = -320f + (peekDepth(type) + 320f) * ee; if (e >= 1f) { lurkPh = 2; phT = 0f } }
+                    2 -> { // watching you, creeping in; a little duck back now and then
+                        val c = (phT / holdT).coerceIn(0f, 1f)
+                        val duck = if (phT % 1.9f < .25f) -22f * sin((phT % 1.9f) / .25f * PI_F) else 0f
+                        depth = peekDepth(type) + (creepDepth(type) - peekDepth(type)) * c * c + duck
+                        wantWide = if (phT > holdT - .35f) .7f else 0f
+                        if (phT > holdT) { if (spotI + 1 < nSpots) { lurkPh = 3; phT = 0f } else rush() } }
+                    3 -> { // ducks out… to come back somewhere else
+                        depth += (-340f - depth) * min(1f, dt * 9f)
+                        if (phT > .45f) { spotI++; lurkPh = 1; phT = 0f; nextSpotSetup() } }
+                }
+                // the arm on the screen side hugs his body, so only his head shows round the edge
+                wantL = if (type == 1) -.65f else .3f; wantR = if (type == 0) -.65f else .3f; wantJaw = 0f
             }
-            St.RUSH -> { tx = 0f; tz = SCARE_Z * .6f; k = 4.5f; wantL = .8f; wantR = .8f; wantJaw = .5f; wantWide = .5f; if (stT > .45f) scare() }
+            St.RUSH -> {
+                // the dash: from the edge to the middle of the screen, unwinding the tilt
+                tx = 0f; tz = SCARE_Z; k = 30f; wantL = .9f; wantR = .9f; wantJaw = .7f; wantWide = .9f
+                val e = 1f - (stT / .26f).coerceIn(0f, 1f); ov = rushFrom * e * e
+                if (stT > .26f) { ov = 0f; scare() }
+            }
             St.SCARE -> {
                 // BOO: right up to the glass, mouth wide, eyes blazing, arms up; his face just above the middle
                 tz = SCARE_Z; tx = 0f; k = 9f
@@ -258,9 +335,9 @@ class GhostScene(private val context: Context) : Creature {
         }
         if (tinyBoo > 0f) { wantJaw = max(wantJaw, tinyBoo * .65f); wantL = max(wantL, tinyBoo * 1.1f); wantR = max(wantR, tinyBoo * 1.1f); wantWide = max(wantWide, .5f * tinyBoo) }
         // blinks
-        val blink = (time % 4.3f) < .13f && st != St.SLEEP
+        val blink = (time % 4.3f) < .13f && st != St.RUSH
         if (blink) wantEye = min(wantEye, .05f)
-        val kk = min(1f, dt * k)
+        val kk = min(1f, dt * (if (music && st == St.FLOAT) 6f else k))
         px += (tx - px) * kk; pz += (tz - pz) * kk
         // close up, his face comes to just above the middle of the screen
         val close = (pz / SCARE_Z).coerceIn(0f, 1f)
@@ -307,22 +384,35 @@ class GhostScene(private val context: Context) : Creature {
         val bc = body.base; val rc = body.rim
         // the sprite box: centred on art px (CX, CY), BOX art px each way
         if (!proj(px, py + ANCHOR_Y, pz)) return
-        val cu = pr[0]; val cv = pr[1]; val zc = pr[2]; val kB = S / zc
-        val boxHalf = BOX * K * kB
+        shownRot += (danceRot - shownRot) * .5f; if (danceRot == 0f && shownRot > 6f) shownRot = 0f
+        var cu = pr[0]; var cv = pr[1]; var sz = S / pr[2] * K; var rot = shownRot
+        if (ov > 0f) {
+            // lurking: his face at the spot, tilted; the sprite centre hangs below the face along his own "down"
+            val lsz = S / (D + .1f) * K * 1.3f
+            if (st == St.LURK) spotPose(spots[spotI], depth, time, lsz)
+            val r0 = if (st == St.RUSH) rushRot else lRot
+            val f = (CY - 200f) * lsz
+            val lcu = lFaceU + sin(r0) * f; val lcv = lFaceV - cos(r0) * f
+            cu += (lcu - cu) * ov; cv += (lcv - cv) * ov; sz += (lsz - sz) * ov; rot = r0 * ov
+        }
+        val cr = cos(rot); val sr = sin(rot)
+        val boxHalf = BOX * sz
         val need = (boxHalf * 2f * mm).toInt(); if (need > sprNeed || need < sprNeed * .45f) sprNeed = need
         P.ensureSprite(min(2048, sprNeed))
-        // where the eyes look: your finger, or around the room
-        faceU = cu; faceV = cv + (CY - 200f) * K * kB; bodyR = 300f * K * kB
-        val lx: Float; val ly: Float
-        if (lookT > 0f) {
-            val dx = lookU - faceU; val dy = lookV - faceV; val l = hypot(dx, dy) + .3f
+        // where the eyes look: your finger, or you (lurking), or around the room
+        val fo = (CY - 200f) * sz
+        faceU = cu - sr * fo; faceV = cv + cr * fo; bodyR = 300f * sz
+        var lx: Float; var ly: Float
+        if (lookT > 0f || ov > .3f) {
+            val dx0 = (if (lookT > 0f) lookU else 0f) - faceU; val dy0 = (if (lookT > 0f) lookV else .1f) - faceV
+            val dx = cr * dx0 + sr * dy0; val dy = -sr * dx0 + cr * dy0          // into his own (tilted) frame
+            val l = hypot(dx, dy) + .3f
             lx = (dx / l * 1.3f).coerceIn(-1f, 1f); ly = (-dy / l * 1.3f).coerceIn(-1f, 1f)
         } else { lx = .35f * sin(time * .5f); ly = .2f * sin(time * .37f) }
         look[0] += (lx - look[0]) * .13f; look[1] += (ly - look[1]) * .13f
-        val beat = if (music) beatPulse else 0f
-        val st2 = 1f - .04f * beat + .06f * scareK
-        val flutter = if (st == St.SLEEP) .35f else 1f + .6f * beat
-        val gk = 1f + .12f * beat
+        val st2 = 1f - danceSq + .06f * scareK + (if (st == St.RUSH) .12f else 0f)
+        val flutter = 1f + (if (music) .8f else 0f) + (if (st == St.RUSH) 1.5f else 0f)
+        val gk = 1f
         P.renderCustom {
             GLES20.glDisable(GLES20.GL_CULL_FACE); GLES20.glDisable(GLES20.GL_SCISSOR_TEST)
             GLES20.glEnable(GLES20.GL_BLEND); GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA)
@@ -347,25 +437,29 @@ class GhostScene(private val context: Context) : Creature {
             GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0); GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
             GLES20.glDisable(GLES20.GL_BLEND)
         }
+        val kB = sz / K
         val vFloor = run { proj(px, 0f, pz); pr[1] }
-        val fu = cu
         // where the tip of his hem sits in the sprite (0 bottom .. 1 top), for the mirror
-        val hemV = cv - (HEM_Y - CY) * K * kB
+        val hemV = cv - (HEM_Y - CY) * sz
         val feetV = ((hemV - (cv - boxHalf)) / (2f * boxHalf)).coerceIn(0f, 1f)
         val height = max(0f, py + ANCHOR_Y - (HEM_Y - CY) * K)
+        val onFloor = 1f - ov
 
         P.beginFx(); P.param(0f)
         for (bl in bolts) bolt(P, bl)
         // the black mirror: a pool of his own light under him, and his reflection
-        P.quad(13f, fu, vFloor, kB * .45f, kB * .06f, 0f, r(bc), g(bc), b(bc), (.14f + .25f * flash) * exp(-height * 3f) * alpha)
-        P.reflect(cu, 2f * vFloor - cv, boxHalf, .2f * exp(-height * 2.2f), feetV)
-        P.sprite(cu, cv, boxHalf, 0f, 1f)
+        if (onFloor > .01f) {
+            P.quad(13f, cu, vFloor, kB * .45f, kB * .06f, 0f, r(bc), g(bc), b(bc), (.14f + .25f * flash) * exp(-height * 3f) * alpha * onFloor)
+            P.reflect(cu, 2f * vFloor - cv, boxHalf, .2f * exp(-height * 2.2f) * onFloor, feetV, -rot)
+        }
+        P.sprite(cu, cv, boxHalf, rot, 1f)
         // his eyes light the dark a little
         if (eyeOpen > .2f) {
             for ((ex, ey) in EYES) {
-                val eu = cu + (ex - CX) * K * kB; val ev = cv + (CY - ey) * K * kB
-                val er = 48f * K * kB * (1f + .4f * wide)
-                P.quad(13f, eu, ev, er * 1.3f, er, 0f, r(eye), g(eye), b(eye), .10f * eyeA * eyeOpen * (1f + scareK))
+                val ax = (ex - CX) * sz; val ay = (CY - ey) * sz
+                val eu = cu + cr * ax - sr * ay; val ev = cv + sr * ax + cr * ay
+                val er = 48f * sz * (1f + .4f * wide)
+                P.quad(13f, eu, ev, er * 1.3f, er, rot, r(eye), g(eye), b(eye), .10f * eyeA * eyeOpen * (1f + scareK))
             }
         }
         // the scare: a flash of his eye colour over everything
@@ -404,6 +498,7 @@ class GhostScene(private val context: Context) : Creature {
         const val FACE_Y = ANCHOR_Y + (CY - 200f) * K   // his face, above his position
         const val HALF_W = 385f * K
         const val SCARE_Z = 1.4f
+        const val PI_F = 3.1415927f
         val EYES = arrayOf(323f to 178f, 447f to 178f)
     }
 }

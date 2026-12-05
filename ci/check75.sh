@@ -19,7 +19,7 @@ adb shell dumpsys battery unplug
 start --ei char 17 --ei style 0; sleep 8; shot boo_a_idle; sleep 3; shot boo_b_idle2
 adb shell input swipe 150 600 160 610 2500 & SW=$!; sleep 1.5; shot boo_c_look_up_left; wait $SW
 start --ei char 17 --ei style 0 --es trick boo --ei trickAt 3; sleep 3.3; shot boo_d_scare; sleep .5; shot boo_e_scare2; sleep 2; shot boo_f_after
-start --ei char 17 --ei style 0 --es trick sleep --ei trickAt 2; sleep 6; shot boo_g_sleep
+start --ei char 17 --ei style 0 --es trick lurk --ei trickAt 2; sleep 3.2; shot boo_g_lurk1; sleep 1.2; shot boo_g_lurk2; sleep 1.5; shot boo_g_lurk3
 start --ei char 17 --ei style 0 --es trick vanish --ei trickAt 2; sleep 4.5; shot boo_h_vanish; sleep 2.5; shot boo_i_vanish_boo
 start --ei char 17 --ei style 3 --ei coat 1 --es trick summon --ei trickAt 2; sleep 6; shot boo_j_summon
 start --ei char 17 --ei style 0 --es trick lurk --ei trickAt 2; sleep 5; shot boo_k_lurk

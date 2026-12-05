@@ -1,6 +1,6 @@
 import sys, asyncio
 from playwright.sync_api import sync_playwright
-shots=[('idle',None,3,{}),('boo','SCARE',.5,{}),('sleep','SLEEP',2.5,{}),('summon',None,2,{'summon':True}),('vanish','VANISH',1.8,{}),('lookL',None,1,{'lookX':-1,'lookY':.3,'lookT':9})]
+shots=[('d0',None,1.0,{'music':True}),('d1',None,2.6,{'music':True}),('d2',None,4.8,{'music':True}),('d3',None,7.0,{'music':True}),('d3b',None,6.6,{'music':True}),('d4',None,9.0,{'music':True}),('wakeE',None,1.2,{'spots':[4],'spotI':0,'ph':2,'phT':0,'hold':1e9,'ov':0,'alpha':0,'st':'LURK','x':.2,'z':-.2}),('lurkL','LURK',3.2,{'spots':[0],'spotI':0,'ph':0,'phT':0}),('lurkR','LURK',3.2,{'spots':[1],'spotI':0,'ph':0,'phT':0}),('lurkT','LURK',3.2,{'spots':[2],'spotI':0,'ph':0,'phT':0}),('lurkB','LURK',3.2,{'spots':[3],'spotI':0,'ph':0,'phT':0}),('rush','RUSH',.12,{'ov':1,'rushFrom':1,'rushRot':3.14,'lU':0.1,'lV':0.9}),('idle',None,3,{}),('boo','SCARE',.5,{}),('sleep','SLEEP',2.5,{}),('summon',None,2,{'summon':True}),('vanish','VANISH',1.8,{}),('lookL',None,1,{'lookX':-1,'lookY':.3,'lookT':9})]
 with sync_playwright() as p:
     b=p.chromium.launch(args=['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader'])
     pg=b.new_page(viewport={'width':760,'height':900})
