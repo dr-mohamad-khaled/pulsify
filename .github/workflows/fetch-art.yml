@@ -1,0 +1,26 @@
+name: Fetch site captures
+on:
+  push:
+    branches: [site-screens-2]
+    paths: [.github/workflows/fetch-art.yml]
+permissions:
+  contents: write
+  actions: read
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 47566784636
+          github-token: ${{ github.token }}
+          path: got
+      - run: |
+          rm -f got/*/logcat.txt
+          git config user.name "ci"; git config user.email "ci@users.noreply.github.com"
+          git checkout --orphan site-captures2-out
+          git rm -rfq --cached . >/dev/null
+          git add -f got
+          git commit -qm "captures 47566784636"
+          git push -f origin site-captures2-out
