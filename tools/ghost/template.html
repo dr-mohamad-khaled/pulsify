@@ -182,15 +182,12 @@ function draw(){
   // a pool of his light on the black glass
   const hgt=Math.max(0,bottomV-floorV);
   const onF=1-S.ov;
-  q(2,rect(cu,floorV,.5*scale,.05*scale),bc,(.16+.3*S.flash)*Math.exp(-hgt*3)*S.alpha*onF);
   // his reflection: the sprite mirrored about the floor
   const feet=(bottomV-(cvv-boxHalf))/(2*boxHalf);
-  q(1,rect(cu,2*floorV-cvv,boxHalf,boxHalf),[1,1,1],.2*Math.exp(-hgt*2.2)*onF,feet);
-  q(0,rect(cu,cvv,boxHalf,boxHalf),[1,1,1],1,0,rot);
+    q(0,rect(cu,cvv,boxHalf,boxHalf),[1,1,1],1,0,rot);
   // his eyes light the dark a little
-  if(S.eo>.2){for(const e of [[323,178],[447,178]]){const ax=(e[0]-385)*sz,ay=(380-e[1])*sz;const eu=cu+cr*ax-sr*ay,ev=cvv+sr*ax+cr*ay;const er=48*sz*(1+.4*S.wide);q(2,rect(eu,ev,er*1.3,er),ec,.10*S.eyeA*S.eo*(1+S.scare),0,rot)}}
   gl.useProgram(fx.p);gl.bindBuffer(gl.ARRAY_BUFFER,qb);gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,st);
-  if(S.flash>0)q(2,rect(0,0,W*2.6,Hh*2.6),ec,.16*S.flash);
+
   gl.disableVertexAttribArray(0);
   const fo=(380-200)*sz; ghost={u:cu-sr*fo,v:cvv+cr*fo,r:300*sz,rot};
 }

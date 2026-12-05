@@ -453,24 +453,12 @@ class GhostScene(private val context: Context) : Creature {
         for (bl in bolts) bolt(P, bl)
         // the black mirror: a pool of his own light under him, and his reflection
         if (onFloor > .01f) {
-            P.quad(13f, cu, vFloor, kB * .45f, kB * .06f, 0f, r(bc), g(bc), b(bc), (.14f + .25f * flash) * exp(-height * 3f) * alpha * onFloor)
-            P.reflect(cu, 2f * vFloor - cv, boxHalf, .2f * exp(-height * 2.2f) * onFloor, feetV, -rot)
         }
         P.sprite(cu, cv, boxHalf, rot, 1f)
-        // his eyes light the dark a little
-        if (eyeOpen > .2f) {
-            for ((ex, ey) in EYES) {
-                val ax = (ex - CX) * sz; val ay = (CY - ey) * sz
-                val eu = cu + cr * ax - sr * ay; val ev = cv + sr * ax + cr * ay
-                val er = 48f * sz * (1f + .4f * wide)
-                P.quad(13f, eu, ev, er * 1.3f, er, rot, r(eye), g(eye), b(eye), .10f * eyeA * eyeOpen * (1f + scareK))
-            }
-        }
+        // no glow around him or his eyes: everything off his body stays true black (AMOLED, zero nits)
         P.endFx()
         // (hands gripping the edges were tried and taken out: the owner found them odd)
         P.beginFx(); P.param(0f)
-        // the scare: a flash of his eye colour over everything
-        if (flash > 0f) P.quad(13f, 0f, 0f, halfW * 2.4f, halfH * 2.4f, 0f, r(eye), g(eye), b(eye), .16f * flash)
         P.endFx()
     }
 
@@ -530,12 +518,9 @@ class GhostScene(private val context: Context) : Creature {
             val nv = v + (gv - v) / (segs - i + 1)
             val nu = if (i == segs) gu else u + (rnd.nextFloat() - .5f) * .22f + (gu - u) * .25f
             val mu = (u + nu) / 2; val mv = (v + nv) / 2; val len = hypot(nu - u, nv - v); val ang = kotlin.math.atan2(nv - v, nu - u)
-            P.quad(13f, mu, mv, len * .6f, .035f, ang, r(eye), g(eye), b(eye), .55f * k)
-            P.quad(13f, mu, mv, len * .55f, .009f, ang, 1f, 1f, 1f, .9f * k)
+            P.quad(13f, mu, mv, len * .55f, .009f, ang, r(eye) * .5f + .5f, g(eye) * .5f + .5f, b(eye) * .5f + .5f, .95f * k)   // a crisp bolt, no glow around it
             u = nu; v = nv
         }
-        P.quad(13f, gu, gv, .35f * k + .1f, .06f, 0f, r(eye), g(eye), b(eye), .6f * k)
-        P.quad(13f, gu, gv, .12f, .12f, 0f, 1f, 1f, 1f, .7f * k)
     }
 
     private companion object {
