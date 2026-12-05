@@ -467,7 +467,7 @@ class GhostScene(private val context: Context) : Creature {
             }
         }
         P.endFx()
-        if (ov > .01f && st != St.VANISH) hands(lsz = S / (D + .1f) * K * 1.3f)
+        // (hands gripping the edges were tried and taken out: the owner found them odd)
         P.beginFx(); P.param(0f)
         // the scare: a flash of his eye colour over everything
         if (flash > 0f) P.quad(13f, 0f, 0f, halfW * 2.4f, halfH * 2.4f, 0f, r(eye), g(eye), b(eye), .16f * flash)
