@@ -219,6 +219,21 @@ class Pet3D(private val context: Context) {
     private val saveVp = IntArray(4)
 
     /** Renders the current [pose] into the sprite. */
+    /** Draw anything of your own into the sprite (instead of the model): the block gets the sprite's size in
+     *  pixels with its framebuffer bound, cleared to transparent; it must write premultiplied colour. */
+    fun renderCustom(block: (Int) -> Unit) {
+        if (fbo == 0) return
+        GLES20.glGetIntegerv(GLES20.GL_VIEWPORT, customVp, 0)
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, fbo)
+        GLES20.glViewport(0, 0, spriteSize, spriteSize)
+        GLES20.glClearColor(0f, 0f, 0f, 0f); GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+        GLES20.glDisable(GLES20.GL_DEPTH_TEST); GLES20.glDisable(GLES20.GL_BLEND)
+        block(spriteSize)
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, Gl.target)
+        GLES20.glViewport(customVp[0], customVp[1], customVp[2], customVp[3])
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, colTex); GLES20.glGenerateMipmap(GLES20.GL_TEXTURE_2D)
+    }
+    private val customVp = IntArray(4)
     fun render() {
         if (loaded.isEmpty() || fbo == 0) return
         // model: Blender (x, y, z) -> GL (x, z, -y), turned by [yaw] about the feet, leaned by [lean]

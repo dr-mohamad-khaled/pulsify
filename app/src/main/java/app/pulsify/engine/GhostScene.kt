@@ -2,7 +2,8 @@ package app.pulsify.engine
 
 import android.content.Context
 import android.opengl.GLES20
-import org.json.JSONObject
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -35,8 +36,9 @@ val GHOST_EYES = listOf("Ember" to 0xFFFF7A1A.toInt(), "Toxic" to 0xFF7CFF2E.toI
  *    come back the way you expect — he pops up right in front of you instead).
  *  - Charging: arms up, he summons spirits; lightning strikes the floor around him.
  *  - Music: he bobs, waves and sings along. Tap him: a little boo of his own.
- * Body colour = coat, eye colour = style. The model is a sculpt with a 7-bone rig built by tools/ghost/export.py
- * (root, body, head, armL, armR, hem, jaw); every motion is made here.
+ * Body colour = coat, eye colour = style. He is not a mesh: he's a signed-distance sculpture (assets/shaders/ghost.frag)
+ * ray-marched into the Pet3D sprite buffer, so his face is carved into him (sockets, brows, a grin that really opens)
+ * and every pose dial below bends the shape itself. The sprite then gets the usual aura, mirror floor and glows.
  */
 class GhostScene(private val context: Context) : Creature {
     override var listener: SceneListener? = null
@@ -45,7 +47,8 @@ class GhostScene(private val context: Context) : Creature {
     override val swipeCooldownMs: Long get() = 0L
 
     private val pet = Pet3D(context)
-    private var meta: JSONObject? = null
+    private var prog = 0
+    private val quadBuf = ByteBuffer.allocateDirect(32).order(ByteOrder.nativeOrder()).asFloatBuffer().apply { put(floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f)); position(0) }
     private var w = 1; private var h = 1; private var halfW = .5f; private var halfH = 1f
     private val D = 3.6f; private val camH = .55f
     private var S = 1f; private var shake = 0f; private var shU = 0f; private var shV = 0f
@@ -68,19 +71,16 @@ class GhostScene(private val context: Context) : Creature {
     private val bolts = ArrayList<Bolt>(); private var nextBolt = 0f
     private var flash = 0f
 
-    override fun onSurfaceCreated() {
-        pet.create(); loaded = false; eyeTex = 0; pupilTex = 0; shutTex = 0; mouthTex = 0
-        meta = try { JSONObject(context.assets.open("pets/ghost.json").bufferedReader().use { it.readText() }) } catch (_: Exception) { null }
-    }
+    override fun onSurfaceCreated() { pet.create(); loaded = false; prog = 0 }
     override fun onSurfaceChanged(width: Int, height: Int) { w = max(1, width); h = max(1, height); val m = min(w, h).toFloat(); halfW = .5f * w / m; halfH = .5f * h / m }
-    override fun release() {
-        pet.release(); loaded = false
-        val ids = intArrayOf(eyeTex, pupilTex, shutTex, mouthTex).filter { it != 0 }.toIntArray()
-        if (ids.isNotEmpty()) GLES20.glDeleteTextures(ids.size, ids, 0)
-        eyeTex = 0; pupilTex = 0; shutTex = 0; mouthTex = 0
-    }
+    override fun release() { pet.release(); loaded = false; if (prog != 0) GLES20.glDeleteProgram(prog); prog = 0 }
     private var loaded = false
-    private fun ensure() { if (!loaded || pet.loaded != "ghost") { pet.load("ghost"); loaded = true } }
+    private fun ensure() {
+        if (loaded) return
+        uni.clear()
+        prog = Gl.program(SDF_VS, context.assets.open("shaders/ghost.frag").bufferedReader().use { it.readText() }, "aPos")
+        loaded = true
+    }
 
     private fun go(s: St) { st = s; stT = 0f }
     private fun xLim(z: Float) = max(.3f, halfW * (D - z) / S - .35f)
@@ -100,7 +100,6 @@ class GhostScene(private val context: Context) : Creature {
     override fun touchMove(nx: Float, ny: Float): Boolean { lookU = su(nx); lookV = sv(ny); lookT = 1.5f; return true }
     override fun touchUp(): Boolean = true
     private var lookU = 0f; private var lookV = 0f; private var lookT = 0f
-    private var pupU = 0f; private var pupV = 0f
     override fun tapAt(nx: Float, ny: Float): Boolean {
         if (onHim(nx, ny) && (st == St.FLOAT || st == St.SUMMON)) { tinyBoo = 1f; listener?.onBondXp(1) }
         return true
@@ -217,47 +216,18 @@ class GhostScene(private val context: Context) : Creature {
 
         for (b in bolts) b.t += dt
         bolts.removeAll { it.t > .45f }
-        pose()
+        pose(dt)
     }
 
-    // ---------------------------------------------------------------- pose (procedural, on the 7-bone rig)
-    private val eyeM = Array(2) { FloatArray(3) }; private val mouthM = FloatArray(3)
-    private fun pose() {
-        val P = pet; val c = P.clips["Rest"] ?: return; val m = meta ?: return
-        P.sample(c, 0f, P.pose, ctl)
-        val M = P.pose; val pv = m.optJSONObject("pivots") ?: return
-        fun pv(n: String) = pv.optJSONArray(n)!!.let { floatArrayOf(it.getDouble(0).toFloat(), it.getDouble(1).toFloat(), it.getDouble(2).toFloat()) }
-        val t = time
-        // the hem ripples; the jaw opens; the arms rise; the head tilts; the whole sheet leans and sways
-        rot3(M, intArrayOf(5), pv("hem"), 1f, 0f, 0f, .12f * sin(t * 3.1f)); rot3(M, intArrayOf(5), pv("hem"), 0f, 1f, 0f, .1f * sin(t * 2.3f + 1f))
-        rot3(M, intArrayOf(6), pv("jaw"), 1f, 0f, 0f, jaw * .18f)
-        rot3(M, intArrayOf(3), pv("armL"), 0f, 1f, 0f, -armL); rot3(M, intArrayOf(4), pv("armR"), 0f, 1f, 0f, armR)
-        rot3(M, intArrayOf(2, 6), pv("head"), 0f, 1f, 0f, tilt); rot3(M, intArrayOf(2, 6), pv("head"), 1f, 0f, 0f, -.08f * jaw)
-        rot3(M, intArrayOf(1, 2, 3, 4, 5, 6), pv("body"), 1f, 0f, 0f, lean); rot3(M, intArrayOf(1, 2, 3, 4, 5, 6), pv("body"), 0f, 1f, 0f, .06f * sin(t * 1.1f))
-        // where the eyes and the mouth are now (the head carries them)
-        for ((i, k) in listOf("eyeL", "eyeR").withIndex()) { val e = m.optJSONArray(k)!!; xf(M, 2, e.getDouble(0).toFloat(), e.getDouble(1).toFloat() - .02f, e.getDouble(2).toFloat(), eyeM[i]) }
-        m.optJSONArray("mouth")!!.let { xf(M, 6, it.getDouble(0).toFloat(), it.getDouble(1).toFloat() - .02f, it.getDouble(2).toFloat() - .015f, mouthM) }
-    }
-    private val ctl = FloatArray(12)
-    private fun xf(M: FloatArray, b: Int, x: Float, y: Float, z: Float, out: FloatArray) {
-        val o = b * 12; for (i in 0 until 3) out[i] = M[o + i * 4] * x + M[o + i * 4 + 1] * y + M[o + i * 4 + 2] * z + M[o + i * 4 + 3]
-    }
-    private val rotM = FloatArray(9)
-    private fun rot3(M: FloatArray, list: IntArray, p: FloatArray, x: Float, y: Float, z: Float, a: Float) {
-        if (abs(a) < 1e-4f) return
-        val c = cos(a); val s = sin(a); val t = 1 - c; val R = rotM
-        R[0] = t * x * x + c; R[1] = t * x * y - s * z; R[2] = t * x * z + s * y; R[3] = t * x * y + s * z; R[4] = t * y * y + c; R[5] = t * y * z - s * x; R[6] = t * x * z - s * y; R[7] = t * y * z + s * x; R[8] = t * z * z + c
-        for (b in list) {
-            val o = b * 12
-            for (col in 0 until 3) { val v0 = M[o + col]; val v1 = M[o + 4 + col]; val v2 = M[o + 8 + col]
-                M[o + col] = R[0] * v0 + R[1] * v1 + R[2] * v2; M[o + 4 + col] = R[3] * v0 + R[4] * v1 + R[5] * v2; M[o + 8 + col] = R[6] * v0 + R[7] * v1 + R[8] * v2 }
-            val v0 = M[o + 3] - p[0]; val v1 = M[o + 7] - p[1]; val v2 = M[o + 11] - p[2]
-            M[o + 3] = R[0] * v0 + R[1] * v1 + R[2] * v2 + p[0]; M[o + 7] = R[3] * v0 + R[4] * v1 + R[5] * v2 + p[1]; M[o + 11] = R[6] * v0 + R[7] * v1 + R[8] * v2 + p[2]
-        }
+    // ---------------------------------------------------------------- pose: the sheet trails behind when he moves
+    private var lastPx = 0f; private var lag = 0f
+    private fun pose(dt: Float) {
+        val v = if (dt > 0f) (px - lastPx) / dt else 0f; lastPx = px
+        lag += ((-v * .12f).coerceIn(-.35f, .35f) - lag) * min(1f, dt * 6f)
     }
 
     // ---------------------------------------------------------------- draw
-    private val vp = IntArray(4); private val pr = FloatArray(3); private val sprOut = FloatArray(2); private val origin = floatArrayOf(0f, 0f, 0f)
+    private val vp = IntArray(4); private val pr = FloatArray(3); 
     private var sprNeed = 0
     private fun proj(x: Float, y: Float, z: Float): Boolean {
         val zc = D - z; if (zc < .08f) return false
@@ -267,90 +237,99 @@ class GhostScene(private val context: Context) : Creature {
     private fun g(c: Int) = ((c shr 8) and 255) / 255f
     private fun b(c: Int) = (c and 255) / 255f
 
+    // local -> world turn (row-major): yaw about y, the lean forward/back, a little sideways tilt
+    private val M = FloatArray(9)
+    private fun turn() {
+        val cy = cos(yaw); val sy = sin(yaw); val cx = cos(lean); val sx = sin(lean); val cz = cos(tilt * .6f); val sz = sin(tilt * .6f)
+        // Ry * Rx * Rz
+        val a00 = cz; val a01 = -sz; val a10 = cx * sz; val a11 = cx * cz; val a12 = -sx; val a20 = sx * sz; val a21 = sx * cz; val a22 = cx
+        M[0] = cy * a00 + sy * a20; M[1] = cy * a01 + sy * a21; M[2] = sy * a22
+        M[3] = a10; M[4] = a11; M[5] = a12
+        M[6] = -sy * a00 + cy * a20; M[7] = -sy * a01 + cy * a21; M[8] = cy * a22
+    }
+    private fun lw(x: Float, y: Float, z: Float, out: FloatArray) {
+        out[0] = px + M[0] * x + M[1] * y + M[2] * z; out[1] = py + M[3] * x + M[4] * y + M[5] * z; out[2] = pz + M[6] * x + M[7] * y + M[8] * z
+    }
+    private val wv = FloatArray(3); private val look = floatArrayOf(0f, 0f, 1f)
+    private val uni = HashMap<String, Int>()
+    private fun u(n: String) = uni.getOrPut(n) { GLES20.glGetUniformLocation(prog, n) }
+
     override fun draw(input: SceneInput) {
         if (!loaded) return
         GLES20.glGetIntegerv(GLES20.GL_VIEWPORT, vp, 0)
         val P = pet; val mm = min(vp[2], vp[3])
         val bc = body.base; val rc = body.rim
         val glowK = .9f + .4f * (if (music) beatPulse else 0f) + .5f * (eyeBig - 1f) + .5f * flash
-        // lit in his own colour: he's a glowing sheet, not a lit object
-        P.lightDir[0] = -.3f; P.lightDir[1] = .8f; P.lightDir[2] = .6f
-        P.keyCol[0] = r(bc) * .95f * glowK; P.keyCol[1] = g(bc) * .95f * glowK; P.keyCol[2] = b(bc) * .95f * glowK
-        P.rimCol[0] = r(rc) * 1.2f; P.rimCol[1] = g(rc) * 1.2f; P.rimCol[2] = b(rc) * 1.2f
-        P.ambCol[0] = r(bc) * .38f; P.ambCol[1] = g(bc) * .38f; P.ambCol[2] = b(bc) * .38f
-        P.ptCol[0] = 0f; P.ptCol[1] = 0f; P.ptCol[2] = 0f
-        P.yaw = yaw; P.lean = 0f; P.pivot = 0f; P.squash = -.05f * (eyeBig - 1f); P.dim = 0f; P.glow = 0f; P.camSlope = .03f
-        if (!proj(px, py, pz)) return
-        val fu = pr[0]; val fv = pr[1]; val zc = pr[2]; val kB = S / zc
-        val boxHalf = P.boxR * kB
-        val need = (boxHalf * 2f * mm * 1.1f).toInt(); if (need > sprNeed || need < sprNeed * .45f) sprNeed = need
-        P.ensureSprite(min(2048, sprNeed)); P.render()
-        P.projectBox(origin, sprOut)
-        val cu = fu - sprOut[0] * boxHalf; val cv = fv - sprOut[1] * boxHalf
-        bodyU = cu; bodyV = fv + .5f * kB; bodyR = .45f * kB
+        turn()
+        // the sprite box: around his middle, .9 units each way
+        lw(0f, .47f, 0f, wv)
+        if (!proj(wv[0], wv[1], wv[2])) return
+        val cu = pr[0]; val cv = pr[1]; val zc = pr[2]; val kB = S / zc
+        val boxHalf = .9f * kB
+        // ray-marched at about screen resolution (no more: every pixel is a march)
+        val need = (boxHalf * 2f * mm * .8f).toInt(); if (need > sprNeed || need < sprNeed * .45f) sprNeed = need
+        P.ensureSprite(min(1024, sprNeed))
+        // where the eyes look: your finger, or you, wandering a little
+        val tx: Float; val ty: Float; val tz: Float
+        if (lookT > 0f) { tx = (lookU - shU) * zc / S; ty = (lookV - shiftV() - shV) * zc / S + camH; tz = pz + .8f }
+        else { tx = .5f * sin(time * .5f); ty = camH + .3f * sin(time * .37f); tz = D }
+        lw(0f, .79f, .2f, wv)
+        val dx = tx - wv[0]; val dy = ty - wv[1]; val dz = tz - wv[2]
+        // world -> local is the transpose
+        var lx = M[0] * dx + M[3] * dy + M[6] * dz; var ly = M[1] * dx + M[4] * dy + M[7] * dz; var lz = M[2] * dx + M[5] * dy + M[8] * dz
+        lz = max(lz, .35f * hypot(lx, ly))
+        val ll = sqrt(lx * lx + ly * ly + lz * lz) + 1e-6f; lx /= ll; ly /= ll; lz /= ll
+        look[0] += (lx - look[0]) * .12f; look[1] += (ly - look[1]) * .12f; look[2] += (lz - look[2]) * .12f
+        val open = ((jaw - .08f) / .5f).coerceIn(0f, 1f)
+        val scare = ((eyeBig - 1f) / .8f).coerceIn(0f, 1f)
+        P.renderCustom {
+            GLES20.glUseProgram(prog)
+            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
+            GLES20.glEnableVertexAttribArray(0); GLES20.glVertexAttribPointer(0, 2, GLES20.GL_FLOAT, false, 0, quadBuf)
+            GLES20.glUniform4f(u("uRect"), cu - boxHalf, cv - boxHalf, cu + boxHalf, cv + boxHalf)
+            GLES20.glUniform3f(u("uCam"), 0f, camH, D)
+            GLES20.glUniform3f(u("uView"), S, shU, shiftV() + shV)
+            GLES20.glUniform3f(u("uG"), px, py, pz)
+            GLES20.glUniformMatrix3fv(u("uR"), 1, false, M, 0)
+            GLES20.glUniform1f(u("uT"), time % 600f)
+            GLES20.glUniform4f(u("uPose"), armL, armR, open, eyeOpen)
+            GLES20.glUniform4f(u("uPose2"), 1f + .35f * (eyeBig - 1f), lag, .02f * sin(time * 1.9f) + .07f * scare, scare)
+            GLES20.glUniform3f(u("uLook"), look[0], look[1], look[2])
+            GLES20.glUniform3f(u("uBody"), r(bc) * glowK, g(bc) * glowK, b(bc) * glowK)
+            GLES20.glUniform3f(u("uRim"), r(rc) * 1.1f, g(rc) * 1.1f, b(rc) * 1.1f)
+            GLES20.glUniform3f(u("uEye"), r(eye), g(eye), b(eye))
+            GLES20.glUniform1f(u("uAlpha"), .95f)
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+            GLES20.glDisableVertexAttribArray(0)
+        }
+        val fu = run { proj(px, py, pz); pr[0] }
+        bodyU = cu; bodyV = cv; bodyR = .5f * kB
         val vFloor = run { proj(px, 0f, pz); pr[1] }
         val facing = cos(yaw)
+        // where his base sits in the sprite (0 bottom .. 1 top), for the mirror
+        val feetV = run { proj(px, py - .2f, pz); ((pr[1] - (cv - boxHalf)) / (2f * boxHalf)).coerceIn(0f, 1f) }
 
         P.beginFx(); P.param(0f)
         // lightning on the floor (behind him), with its flash on the black glass
         for (bl in bolts) bolt(P, bl)
         // the black mirror: a pool of his own light under him, his reflection
         P.quad(13f, fu, vFloor, kB * .55f, kB * .07f, 0f, r(bc), g(bc), b(bc), (.18f + .25f * flash) * exp(-py * 1.5f))
-        P.reflect(cu, 2f * vFloor - cv, boxHalf, .22f * exp(-py * 1.2f), (sprOut[1] + 1f) * .5f)
-        // his aura, him (a little see-through), his eyes and the light in his mouth
-        P.quad(13f, cu, fv + .5f * kB, kB * .8f, kB * .85f, 0f, r(rc), g(rc), b(rc), .16f * glowK)
-        P.sprite(cu, cv, boxHalf, 0f, .93f)
-        if (facing > .15f) {
-            val vis = ((facing - .15f) / .4f).coerceIn(0f, 1f)
-            ensureFaceTex()
-            val er = kB * .06f * eyeBig
-            // the pupils follow your finger (or you), lazily
-            val wantPu: Float; val wantPv: Float
-            if (lookT > 0f) { wantPu = (lookU - bodyU) * .08f; wantPv = (lookV - (bodyV + .2f * kB)) * .08f } else { wantPu = .15f * sin(time * .5f); wantPv = .05f * sin(time * .37f) }
-            pupU += (wantPu.coerceIn(-.28f, .28f) - pupU) * .12f; pupV += (wantPv.coerceIn(-.18f, .18f) - pupV) * .12f
-            for (i in 0..1) {
-                P.projectBox(eyeM[i], sprOut); val u = cu + sprOut[0] * boxHalf; val v = cv + sprOut[1] * boxHalf
-                val flip = if (i == 0) 1f else -1f                  // the angry lids slope down towards the nose
-                if (eyeOpen > .1f) {
-                    P.quad(13f, u, v, er * 1.9f, er * 1.9f, 0f, r(eye), g(eye), b(eye), .28f * vis * eyeOpen * (.8f + .4f * (eyeBig - 1f)))
-                    P.texQuad(eyeTex, u, v, er * flip, er * eyeOpen, vis)
-                    P.texQuad(pupilTex, u + pupU * er, v + pupV * er * eyeOpen, er * .55f, er * .55f * eyeOpen * (1f - .3f * (eyeBig - 1f)), vis)
-                } else P.texQuad(shutTex, u, v - er * .15f, er * flip, er * .5f, vis * .9f)      // asleep: shut
-                P.quad(13f, u, 2f * vFloor - v, er * 1.8f, er * 1.8f, 0f, r(eye), g(eye), b(eye), .14f * vis * eyeOpen * exp(-py))
-            }
-            // the mouth: the carved grin, until he opens it -- then a real dark mouth, fangs and all
-            val open = ((jaw - .08f) / .5f).coerceIn(0f, 1f)
-            if (open > 0f) {
-                P.projectBox(mouthM, sprOut); val u = cu + sprOut[0] * boxHalf; val v = cv + sprOut[1] * boxHalf
-                val mw = kB * (.15f + .03f * open) * (1f + .25f * (eyeBig - 1f)); val mh = kB * (.02f + .1f * open) * (1f + .3f * (eyeBig - 1f))
-                P.texQuad(mouthTex, u, v - mh * .35f, mw, mh, vis * min(1f, open * 3f))
+        P.reflect(cu, 2f * vFloor - cv, boxHalf, .22f * exp(-py * 1.2f), feetV)
+        // his aura, him, the glow of his eyes (and their gleam in the floor)
+        P.quad(13f, cu, cv + .05f * kB, kB * .8f, kB * .85f, 0f, r(rc), g(rc), b(rc), .14f * glowK)
+        P.sprite(cu, cv, boxHalf, 0f, 1f)
+        if (facing > .2f && eyeOpen > .1f) {
+            val vis = ((facing - .2f) / .4f).coerceIn(0f, 1f) * eyeOpen
+            for (s in floatArrayOf(.112f, -.112f)) {
+                lw(s, .79f, .23f, wv); if (!proj(wv[0], wv[1], wv[2])) continue
+                val er = kB * .06f * (1f + .4f * (eyeBig - 1f))
+                P.quad(13f, pr[0], pr[1], er * 2.2f, er * 1.6f, 0f, r(eye), g(eye), b(eye), .22f * vis * (.8f + .5f * scare))
+                P.quad(13f, pr[0], 2f * vFloor - pr[1], er * 1.8f, er * 1.8f, 0f, r(eye), g(eye), b(eye), .12f * vis * exp(-py))
             }
         }
         // the scare: a flash of his eye colour over everything
         if (flash > 0f) P.quad(13f, 0f, 0f, halfW * 2.4f, halfH * 2.4f, 0f, r(eye), g(eye), b(eye), .18f * flash)
         P.endFx()
-    }
-
-    // ---------------------------------------------------------------- the face, painted per eye colour
-    private var eyeTex = 0; private var pupilTex = 0; private var shutTex = 0; private var mouthTex = 0; private var faceFor = 0
-    private fun ensureFaceTex() {
-        if (eyeTex != 0 && faceFor == eye) return
-        val ids = intArrayOf(eyeTex, pupilTex, shutTex, mouthTex).filter { it != 0 }.toIntArray()
-        if (ids.isNotEmpty()) GLES20.glDeleteTextures(ids.size, ids, 0)
-        eyeTex = upload(GhostFace.eye(eye)); pupilTex = upload(GhostFace.pupil()); shutTex = upload(GhostFace.shut(eye)); mouthTex = upload(GhostFace.mouth(eye))
-        faceFor = eye
-    }
-    private fun upload(bmp: android.graphics.Bitmap): Int {
-        val ids = IntArray(1); GLES20.glGenTextures(1, ids, 0); val t = ids[0]
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, t)
-        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
-        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
-        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
-        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
-        val flip = android.graphics.Matrix().apply { preScale(1f, -1f) }
-        val up = android.graphics.Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, flip, false)
-        android.opengl.GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, up, 0); up.recycle(); bmp.recycle()
-        return t
     }
 
     /** A jagged bolt from the top of the screen to a point on the floor, and the flash where it lands. */
@@ -374,5 +353,8 @@ class GhostScene(private val context: Context) : Creature {
     }
 
     private fun wrap(a: Float): Float { var x = a; val tau = (2 * PI).toFloat(); while (x > PI) x -= tau; while (x < -PI) x += tau; return x }
-    @Suppress("unused") private fun unused() = sqrt(1f)
+
+    private companion object {
+        const val SDF_VS = "attribute vec2 aPos; uniform vec4 uRect; varying vec2 vS; void main(){ vS = mix(uRect.xy, uRect.zw, aPos * .5 + .5); gl_Position = vec4(aPos, 0., 1.); }"
+    }
 }
