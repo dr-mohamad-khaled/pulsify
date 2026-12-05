@@ -53,7 +53,7 @@ class GhostScene(private val context: Context) : Creature {
     override val swipeCooldownMs: Long get() = 0L
 
     private val pet = Pet3D(context)
-    private var prog = 0; private var texBody = 0; private var texLid = 0; private var vbo = 0; private var ibo = 0; private var nIdx = 0
+    private var prog = 0; private var texBody = 0; private var texLid = 0; private var vbo = 0; private var ibo = 0; private var nIdx = 0; private var aLoc = 1
     private var w = 1; private var h = 1; private var halfW = .5f; private var halfH = 1f
     private val D = 3.6f; private val camH = .55f
     private var S = 1f; private var shake = 0f; private var shU = 0f; private var shV = 0f
@@ -89,7 +89,7 @@ class GhostScene(private val context: Context) : Creature {
         if (loaded) return
         uni.clear()
         val src = { p: String -> context.assets.open(p).bufferedReader().use { it.readText() } }
-        prog = Gl.program(src("shaders/boo.vert"), src("shaders/boo.frag"), "aP")
+        prog = Gl.program(src("shaders/boo.vert"), src("shaders/boo.frag"), "aP"); aLoc = GLES20.glGetAttribLocation(prog, "aP")
         texBody = texture("puppets/boo/body.png"); texLid = texture("puppets/boo/lid.png")
         // the grid over the painting
         val vs = FloatArray((NX + 1) * (NY + 1) * 2); var k = 0
@@ -323,6 +323,7 @@ class GhostScene(private val context: Context) : Creature {
         val flutter = if (st == St.SLEEP) .35f else 1f + .6f * beat
         val gk = 1f + .12f * beat
         P.renderCustom {
+            GLES20.glDisable(GLES20.GL_CULL_FACE); GLES20.glDisable(GLES20.GL_SCISSOR_TEST)
             GLES20.glEnable(GLES20.GL_BLEND); GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA)
             GLES20.glUseProgram(prog)
             GLES20.glActiveTexture(GLES20.GL_TEXTURE0); GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texBody); GLES20.glUniform1i(u("uTex"), 0)
@@ -339,9 +340,9 @@ class GhostScene(private val context: Context) : Creature {
             GLES20.glUniform3f(u("uEye"), r(eye), g(eye), b(eye))
             GLES20.glUniform2f(u("uAlpha"), alpha, eyeA)
             GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vbo); GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, ibo)
-            GLES20.glEnableVertexAttribArray(0); GLES20.glVertexAttribPointer(0, 2, GLES20.GL_FLOAT, false, 0, 0)
+            GLES20.glEnableVertexAttribArray(aLoc); GLES20.glVertexAttribPointer(aLoc, 2, GLES20.GL_FLOAT, false, 0, 0)
             GLES20.glDrawElements(GLES20.GL_TRIANGLES, nIdx, GLES20.GL_UNSIGNED_SHORT, 0)
-            GLES20.glDisableVertexAttribArray(0)
+            GLES20.glDisableVertexAttribArray(aLoc)
             GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0); GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
             GLES20.glDisable(GLES20.GL_BLEND)
         }
