@@ -124,11 +124,11 @@ function lockScreen(){ if(['SCARE','RUSH','SUMMON'].includes(S.st))return; let t
   else{S.ov=1;S.ph=1;S.phT=.55;nextSpot();S.hold=1e9;go('LURK')}}
 function unlock(){ if(S.wake){S.wake=false;if(S.st=='LURK'){rush();return}} if(S.st=='FLOAT')S.tiny=.7 }
 function nextSpot(){S.spotX=S.fixX!==undefined?S.fixX:(Math.random()-.5)*(S.spots[S.spotI]>=2?.5:.7);S.hold=2.6+Math.random()*1.8;S.depth=-320}
-const peekD=t=>t<2?-62:t==2?95:2, creepD=t=>t<2?2:t==2?135:34;
+const peekD=t=>t<2?8:t==2?40:2, creepD=t=>t<2?42:t==2?75:34;
 function rush(){ if(S.spots[S.spotI]==4){S.alpha=1;S.eyeA=1;S.x=0;S.z=.55;S.ov=0;S.wake=false;scare();return}
   S.rushFrom=S.ov;S.rushRot=S.lR;go('RUSH');S.x=0;S.z=.55;S.shake=Math.max(S.shake,.3)}
 function spotPose(type,d,t,sz){const yB=-H()+.02;
-  if(type<2){const sd=type==0?-1:1;S.lR=sd*(.45+.06*Math.sin(t*1.3));S.lU=sd*(Wd()-d*sz);S.lV=S.spotX*.6+.03*Math.sin(t*.9)}
+  if(type<2){const sd=type==0?-1:1;S.lR=sd*Math.PI/2+.06*Math.sin(t*.8);S.lU=sd*(Wd()-d*sz);S.lV=S.spotX*.8+.03*Math.sin(t*.9)}
   else if(type==2){S.lR=Math.PI+.13*Math.sin(t*1.1);S.lU=S.spotX+.03*Math.sin(t*.7);S.lV=H()-d*sz}
   else{S.lR=.07*Math.sin(t*.8);S.lU=S.spotX;S.lV=yB+d*sz}}
 
@@ -203,7 +203,7 @@ function hands(bc){const type=S.spots[S.spotI];if(type==4)return;
   gl.useProgram(hp.p);gl.bindBuffer(gl.ARRAY_BUFFER,qb);gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
   gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,texH);gl.uniform1i(hp.u.uTex,0);gl.uniform2f(hp.u.uHalf,W,Hh);gl.uniform3f(hp.u.uTint,bc[0],bc[1],bc[2]);
   for(let i=0;i<2;i++){const sg=i==0?-1:1;let gx,gy;
-    if(type==0){gx=-W;gy=S.lV+sg*270*lsz}else if(type==1){gx=W;gy=S.lV+sg*270*lsz}else if(type==2){gx=S.lU+sg*265*lsz;gy=Hh}else{gx=S.lU+sg*265*lsz;gy=yB}
+    if(type==0){gx=-W;gy=S.lV+sg*265*lsz}else if(type==1){gx=W;gy=S.lV+sg*265*lsz}else if(type==2){gx=S.lU+sg*265*lsz;gy=Hh}else{gx=S.lU+sg*265*lsz;gy=yB}
     const show=(.46+.05*Math.sin(S.time*2.7+i*2.1))*hs*reveal;
     const cx=gx+nx*(show-.5*hs), cy=gy+ny*(show-.5*hs);
     const flip=((type==0&&i==0)||(type==1&&i==1)||(type>=2&&i==1))?-1:1;

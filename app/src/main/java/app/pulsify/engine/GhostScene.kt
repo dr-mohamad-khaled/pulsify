@@ -207,14 +207,15 @@ class GhostScene(private val context: Context) : Creature {
         val yB = -halfH + bottomInset * halfH * 1.8f + .02f
         when (type) {
             0, 1 -> { val sd = if (type == 0) -1f else 1f
-                lRot = sd * (.45f + .06f * sin(t * 1.3f)); lFaceU = sd * (halfW - d * sz); lFaceV = spotX * .6f + .03f * sin(t * .9f) }
+                // turned on his side, head pointing into the screen, like the bottom peek turned 90 degrees
+                lRot = sd * (PI_F / 2f) + .06f * sin(t * .8f); lFaceU = sd * (halfW - d * sz); lFaceV = spotX * .8f + .03f * sin(t * .9f) }
             2 -> { lRot = PI_F + .13f * sin(t * 1.1f); lFaceU = spotX + .03f * sin(t * .7f); lFaceV = halfH - d * sz }
             else -> { lRot = .07f * sin(t * .8f); lFaceU = spotX; lFaceV = yB + d * sz }
         }
     }
     /** The art px he shows at each spot when peeking, and how far he creeps in. */
-    private fun peekDepth(type: Int) = when (type) { 0, 1 -> -62f; 2 -> 95f; else -> 2f }
-    private fun creepDepth(type: Int) = when (type) { 0, 1 -> 2f; 2 -> 135f; else -> 34f }
+    private fun peekDepth(type: Int) = when (type) { 0, 1 -> 8f; 2 -> 40f; else -> 2f }
+    private fun creepDepth(type: Int) = when (type) { 0, 1 -> 42f; 2 -> 75f; else -> 34f }
 
     // ---------------------------------------------------------------- update
     override fun update(dt: Float, input: SceneInput) {
@@ -499,8 +500,8 @@ class GhostScene(private val context: Context) : Creature {
             // where on the edge it grips: beside his head, along the edge
             val gx: Float; val gy: Float
             when (type) {
-                0 -> { gx = -halfW; gy = lFaceV + sgn * 270f * lsz }
-                1 -> { gx = halfW; gy = lFaceV + sgn * 270f * lsz }
+                0 -> { gx = -halfW; gy = lFaceV + sgn * 265f * lsz }
+                1 -> { gx = halfW; gy = lFaceV + sgn * 265f * lsz }
                 2 -> { gx = lFaceU + sgn * 265f * lsz; gy = halfH }
                 else -> { gx = lFaceU + sgn * 265f * lsz; gy = yB }
             }
