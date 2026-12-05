@@ -12,7 +12,14 @@ permissions:
 jobs:
   record:
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { tag: boo, gpu: swiftshader_indirect, clips: 'boo-dance 17 0 270 b,phantoms-dance 13 0 270 b' }
+          - { tag: droppy-guest, gpu: guest, clips: 'droppy-charging 15 0 330 c,droppy-honey-charging 15 1 330 c' }
+          - { tag: droppy-swangle, gpu: swangle_indirect, clips: 'droppy-charging 15 0 330 c' }
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
 
@@ -47,22 +54,13 @@ jobs:
           arch: x86_64
           profile: pixel_6
           ram-size: 4096M
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          emulator-options: -no-window -gpu ${{ matrix.gpu }} -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: bash ci/capture4.sh
+          script: CLIPS="${{ matrix.clips }}" bash ci/capture4.sh
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: site-captures
+          name: site-captures-${{ matrix.tag }}
           path: cap-out
 
-      - name: Push recordings to a branch
-        if: always()
-        run: |
-          git config user.name "ci"; git config user.email "ci@users.noreply.github.com"
-          git checkout --orphan site-captures2-out
-          git rm -rfq --cached . >/dev/null
-          git add -f cap-out
-          git commit -qm "recordings ${{ github.run_number }}"
-          git push -f origin site-captures2-out

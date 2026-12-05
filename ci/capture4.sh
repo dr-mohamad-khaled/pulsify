@@ -10,18 +10,14 @@ adb wait-for-device
 A root > /dev/null 2>&1; sleep 3; adb wait-for-device
 A shell settings put global hide_error_dialogs 1
 A shell settings put global anr_show_background 0
+A shell wm size 720x1600; A shell wm density 300
 A install -r -g pulsify-v3.apk > $OUT/install.txt 2>&1
 A shell dumpsys battery unplug; A shell dumpsys battery set level 55
 A logcat -c
 adb logcat -v time > $OUT/logcat.txt 2>&1 &
 sleep 10
 # name char style frames flags (b = music beat, c = charging)
-clips=(
-  "droppy-charging 15 0 330 c"
-  "boo-dance 17 0 270 b"
-  "droppy-honey-charging 15 1 330 c"
-  "phantoms-dance 13 0 270 b"
-)
+IFS=',' read -ra clips <<< "${CLIPS}"
 for spec in "${clips[@]}"; do
   read -r n ch st frames beat <<< "$spec"
   echo "== $n (char $ch style $st, $frames frames, $beat)"
@@ -35,7 +31,7 @@ for spec in "${clips[@]}"; do
   until A shell ls $CAP/done > /dev/null 2>&1; do
     sleep 20
     echo "   $(( $(date +%s) - t0 ))s: $(A shell ls $CAP 2>/dev/null | wc -l) frames"
-    if [ $(( $(date +%s) - t0 )) -gt 1300 ]; then echo "timeout on $n"; break; fi
+    if [ $(( $(date +%s) - t0 )) -gt 1000 ]; then echo "timeout on $n"; break; fi
   done
   echo "   took $(( $(date +%s) - t0 ))s"
   rm -rf frames; mkdir frames
