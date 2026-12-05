@@ -10,6 +10,8 @@ uniform vec3 uEye;        // eye colour
 uniform vec2 uAlpha;      // x: body opacity, y: eye opacity (he can vanish and leave his eyes)
 varying vec2 vUV;
 varying float vH;
+varying vec2 vArmW;
+uniform vec2 uArmHide;    // sleeves taken out (his hands are gripping the screen's edges instead)
 
 const vec4 FACE = vec4(265., 110., 240., 130.);   // the lid texture's box (x, y, w, h)
 const vec2 EL = vec2(323., 178.), ER = vec2(447., 178.);
@@ -110,6 +112,8 @@ void main() {
         throat *= .55 + .45 * smoothstep(.0, .25, t);                    // the upper lip's shadow
         col = mix(throat, fangC * uBody, fangK); a = 1.;
     }
+    a *= 1. - smoothstep(.25, .75, vArmW.x) * uArmHide.x - smoothstep(.25, .75, vArmW.y) * uArmHide.y;
+    a = max(a, 0.);
     float aa = max(a * uAlpha.x, eyeA * uAlpha.y);
     if (uAlpha.x < .999) col = mix(col * (m > .003 ? 1. : 0.), col, uAlpha.x);
     gl_FragColor = vec4(col * aa, aa);

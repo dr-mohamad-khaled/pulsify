@@ -55,7 +55,7 @@ class GhostScene(private val context: Context) : Creature {
     override val swipeCooldownMs: Long get() = 0L
 
     private val pet = Pet3D(context)
-    private var prog = 0; private var texBody = 0; private var texLid = 0; private var vbo = 0; private var ibo = 0; private var nIdx = 0; private var aLoc = 1
+    private var prog = 0; private var texBody = 0; private var texLid = 0; private var vbo = 0; private var ibo = 0; private var nIdx = 0; private var aLoc = 1; private var handProg = 0; private var texHand = 0
     private var w = 1; private var h = 1; private var halfW = .5f; private var halfH = 1f
     private val D = 3.6f; private val camH = .55f
     private var S = 1f; private var shake = 0f; private var shU = 0f; private var shV = 0f
@@ -78,14 +78,14 @@ class GhostScene(private val context: Context) : Creature {
     private val bolts = ArrayList<Bolt>(); private var nextBolt = 0f
     private var flash = 0f
 
-    override fun onSurfaceCreated() { pet.create(); loaded = false; prog = 0; texBody = 0; texLid = 0; vbo = 0; ibo = 0 }
+    override fun onSurfaceCreated() { pet.create(); loaded = false; prog = 0; handProg = 0; texBody = 0; texLid = 0; texHand = 0; vbo = 0; ibo = 0; huni.clear() }
     override fun onSurfaceChanged(width: Int, height: Int) { w = max(1, width); h = max(1, height); val m = min(w, h).toFloat(); halfW = .5f * w / m; halfH = .5f * h / m }
     override fun release() {
         pet.release()
         if (prog != 0) GLES20.glDeleteProgram(prog)
-        GLES20.glDeleteTextures(2, intArrayOf(texBody, texLid), 0)
+        GLES20.glDeleteTextures(3, intArrayOf(texBody, texLid, texHand), 0); if (handProg != 0) GLES20.glDeleteProgram(handProg)
         GLES20.glDeleteBuffers(2, intArrayOf(vbo, ibo), 0)
-        prog = 0; texBody = 0; texLid = 0; vbo = 0; ibo = 0; loaded = false
+        prog = 0; handProg = 0; texBody = 0; texLid = 0; texHand = 0; vbo = 0; ibo = 0; loaded = false; huni.clear()
     }
     private var loaded = false
     private fun ensure() {
@@ -93,7 +93,8 @@ class GhostScene(private val context: Context) : Creature {
         uni.clear()
         val src = { p: String -> context.assets.open(p).bufferedReader().use { it.readText() } }
         prog = Gl.program(src("shaders/boo.vert"), src("shaders/boo.frag"), "aP"); aLoc = GLES20.glGetAttribLocation(prog, "aP")
-        texBody = texture("puppets/boo/body.png"); texLid = texture("puppets/boo/lid.png")
+        texBody = texture("puppets/boo/body.png"); texLid = texture("puppets/boo/lid.png"); texHand = texture("puppets/boo/hand.png")
+        handProg = Gl.program(HAND_VS, HAND_FS)
         // the grid over the painting
         val vs = FloatArray((NX + 1) * (NY + 1) * 2); var k = 0
         for (j in 0..NY) for (i in 0..NX) { vs[k++] = i * AW / NX; vs[k++] = j * AH / NY }
@@ -295,8 +296,8 @@ class GhostScene(private val context: Context) : Creature {
                         depth += (-340f - depth) * min(1f, dt * 9f)
                         if (phT > .45f) { spotI++; lurkPh = 1; phT = 0f; nextSpotSetup() } }
                 }
-                // the arm on the screen side hugs his body, so only his head shows round the edge
-                wantL = if (type == 1) -.65f else .3f; wantR = if (type == 0) -.65f else .3f; wantJaw = 0f
+                // his sleeves are taken out (shader): his hands grip the screen's edges instead
+                wantL = .1f; wantR = .1f; wantJaw = 0f
             }
             St.RUSH -> {
                 // the dash: from the edge to the middle of the screen, unwinding the tilt
@@ -430,6 +431,8 @@ class GhostScene(private val context: Context) : Creature {
             GLES20.glUniform3f(u("uBody"), r(bc) * gk, g(bc) * gk, b(bc) * gk)
             GLES20.glUniform3f(u("uEye"), r(eye), g(eye), b(eye))
             GLES20.glUniform2f(u("uAlpha"), alpha, eyeA)
+            val hideArms = if (ov > 0f && spots[spotI] != 4) (if (st == St.LURK) 1f else ov) else 0f
+            GLES20.glUniform2f(u("uArmHide"), hideArms, hideArms)
             GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vbo); GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, ibo)
             GLES20.glEnableVertexAttribArray(aLoc); GLES20.glVertexAttribPointer(aLoc, 2, GLES20.GL_FLOAT, false, 0, 0)
             GLES20.glDrawElements(GLES20.GL_TRIANGLES, nIdx, GLES20.GL_UNSIGNED_SHORT, 0)
@@ -462,9 +465,56 @@ class GhostScene(private val context: Context) : Creature {
                 P.quad(13f, eu, ev, er * 1.3f, er, rot, r(eye), g(eye), b(eye), .10f * eyeA * eyeOpen * (1f + scareK))
             }
         }
+        P.endFx()
+        if (ov > .01f && st != St.VANISH) hands(lsz = S / (D + .1f) * K * 1.3f)
+        P.beginFx(); P.param(0f)
         // the scare: a flash of his eye colour over everything
         if (flash > 0f) P.quad(13f, 0f, 0f, halfW * 2.4f, halfH * 2.4f, 0f, r(eye), g(eye), b(eye), .16f * flash)
         P.endFx()
+    }
+
+    // ---------------------------------------------------------------- hands on the edges of the screen
+    private val huni = HashMap<String, Int>()
+    private fun hu(n: String) = huni.getOrPut(n) { GLES20.glGetUniformLocation(handProg, n) }
+    private val quadXY = ByteBuffer.allocateDirect(32).order(ByteOrder.nativeOrder()).asFloatBuffer().apply { put(floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f)); position(0) }
+    /** While he lurks at an edge, both hands grip it like a window frame, one each side of his head; they let go
+     *  as he dashes in. */
+    private fun hands(lsz: Float) {
+        val type = spots[spotI]; if (type == 4 || handProg == 0) return
+        val reveal = if (st == St.LURK) ((depth + 320f) / (peekDepth(type) + 320f)).coerceIn(0f, 1.15f) else ov * ov
+        if (reveal <= .01f) return
+        val hs = 118f * lsz * 1.45f                      // the hand texture spans 118 art px
+        val nx: Float; val ny: Float; val rot: Float
+        when (type) { 0 -> { nx = 1f; ny = 0f; rot = -PI_F / 2f }; 1 -> { nx = -1f; ny = 0f; rot = PI_F / 2f }; 2 -> { nx = 0f; ny = -1f; rot = PI_F }; else -> { nx = 0f; ny = 1f; rot = 0f } }
+        val yB = -halfH + bottomInset * halfH * 1.8f + .02f
+        GLES20.glUseProgram(handProg)
+        GLES20.glEnable(GLES20.GL_BLEND); GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0); GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texHand); GLES20.glUniform1i(hu("uTex"), 0)
+        GLES20.glUniform2f(hu("uHalf"), halfW, halfH)
+        GLES20.glUniform3f(hu("uTint"), r(body.base), g(body.base), b(body.base))
+        GLES20.glEnableVertexAttribArray(0); GLES20.glVertexAttribPointer(0, 2, GLES20.GL_FLOAT, false, 0, quadXY)
+        for (i in 0..1) {
+            val sgn = if (i == 0) -1f else 1f
+            // where on the edge it grips: beside his head, along the edge
+            val gx: Float; val gy: Float
+            when (type) {
+                0 -> { gx = -halfW; gy = lFaceV + sgn * 270f * lsz }
+                1 -> { gx = halfW; gy = lFaceV + sgn * 270f * lsz }
+                2 -> { gx = lFaceU + sgn * 265f * lsz; gy = halfH }
+                else -> { gx = lFaceU + sgn * 265f * lsz; gy = yB }
+            }
+            // how much of it shows over the edge: a grip that tightens now and then
+            val show = (.46f + .05f * sin(time * 2.7f + i * 2.1f)) * hs * reveal
+            val cx = gx + nx * (show - .5f * hs); val cy = gy + ny * (show - .5f * hs)
+            // the two hands mirror each other (the texture is his left hand)
+            val flip = if ((type == 0 && i == 0) || (type == 1 && i == 1) || (type >= 2 && i == 1)) -1f else 1f
+            GLES20.glUniform4f(hu("uQuad"), cx, cy, .5f * hs, rot)
+            GLES20.glUniform1f(hu("uFlip"), flip)
+            GLES20.glUniform1f(hu("uAlpha"), 1f)
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+        }
+        GLES20.glDisableVertexAttribArray(0)
     }
 
     /** A jagged bolt from the top of the screen to a point on the floor, and the flash where it lands. */
@@ -499,6 +549,11 @@ class GhostScene(private val context: Context) : Creature {
         const val HALF_W = 385f * K
         const val SCARE_Z = 1.4f
         const val PI_F = 3.1415927f
+        const val HAND_VS = "attribute vec2 aPos; uniform vec4 uQuad; uniform vec2 uHalf; uniform float uFlip; varying vec2 vT;" +
+            "void main(){ vT = vec2((aPos.x * uFlip) * .5 + .5, .5 - aPos.y * .5); float c = cos(uQuad.w), s = sin(uQuad.w);" +
+            " vec2 q = aPos * uQuad.z; q = vec2(c * q.x - s * q.y, s * q.x + c * q.y); gl_Position = vec4((uQuad.xy + q) / uHalf, 0., 1.); }"
+        const val HAND_FS = "precision mediump float; uniform sampler2D uTex; uniform vec3 uTint; uniform float uAlpha; varying vec2 vT;" +
+            "void main(){ vec4 t = texture2D(uTex, vT); float a = t.a * uAlpha; gl_FragColor = vec4(t.rgb * uTint * a, a); }"
         val EYES = arrayOf(323f to 178f, 447f to 178f)
     }
 }

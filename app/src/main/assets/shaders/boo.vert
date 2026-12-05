@@ -4,9 +4,11 @@ uniform vec4 uMap;     // xy: art px at the box centre, z: art px -> clip, w: 1 
 uniform vec2 uArm;     // left / right arm raise (radians)
 uniform vec4 uWave;    // x: hem flutter, y: hem trail (sideways), z: time, w: breathing
 uniform vec2 uLook;    // where the eyes look (-1..1), also turns the face a little
-uniform vec4 uBodyK;   // x,y: squash/stretch, z: lean, w: jaw open (the chin drops a little)
+uniform vec4 uBodyK;
+uniform vec2 uArmHide;  // sleeves pulled into the body (his hands are gripping the screen's edges instead)   // x,y: squash/stretch, z: lean, w: jaw open (the chin drops a little)
 varying vec2 vUV;
 varying float vH;
+varying vec2 vArmW;   // how much each point belongs to the left / right sleeve
 
 vec2 rot(vec2 p, vec2 c, float a) { vec2 d = p - c; float s = sin(a), k = cos(a); return c + vec2(k * d.x - s * d.y, s * d.x + k * d.y); }
 
@@ -24,6 +26,8 @@ void main() {
     float fl = .02 * sin(t * 3.1 + dl * 2.5) * dl, fr = .02 * sin(t * 2.9 + dr * 2.5 + 1.3) * dr;
     p = mix(p, rot(p, pl, (uArm.x + fl) * (.55 + .45 * dl)), wl);
     p = mix(p, rot(p, pr, -(uArm.y + fr) * (.55 + .45 * dr)), wr);
+    p = mix(p, pl + (p - pl) * .1, wl * uArmHide.x);
+    p = mix(p, pr + (p - pr) * .1, wr * uArmHide.y);
     // the hem: a flutter that runs down the sheet, and the trail when he moves
     float hw = smoothstep(430., 726., p.y); hw *= hw;
     p.x += hw * (uWave.x * 20. * sin(t * 2.1 - p.y * .03 + p.x * .011) + uWave.y * 120.);
@@ -41,7 +45,7 @@ void main() {
     // jaw open: the lower face and body stretch down a touch
     q.y += uBodyK.w * 18. * smoothstep(240., 330., p.y);
     p = b + q;
-    vUV = aP; vH = aP.y;
+    vUV = aP; vH = aP.y; vArmW = vec2(wl * smoothstep(.45, .85, dl), wr * smoothstep(.45, .85, dr)) * 0.;
     vec2 c = (p - uMap.xy) * uMap.z;
     gl_Position = vec4(c.x, (uMap.w > .5 ? 1. : -1.) * c.y, 0., 1.);
 }

@@ -44,6 +44,8 @@ const fx=prog(`attribute vec2 aQ;uniform vec4 uR;uniform float uRot,uAsp;varying
 void main(){ if(uMode<.5){gl_FragColor=texture2D(uS,vT)*uC.a;}
  else if(uMode<1.5){ vec2 t=vec2(vT.x,1.-vT.y); float d=max(0.,uFeet-t.y); float f=exp(-d*7.)*step(t.y,uFeet+.002); gl_FragColor=texture2D(uS,t)*uC.a*f;}
  else { vec2 q=vT*2.-1.; float g=exp(-dot(q,q)*3.); gl_FragColor=vec4(uC.rgb,1.)*uC.a*g; } }`,['aQ']);
+const hp=prog(`attribute vec2 aQ;uniform vec4 uQuad;uniform vec2 uHalf;uniform float uFlip;varying vec2 vT;void main(){vT=vec2((aQ.x*uFlip)*.5+.5,.5-aQ.y*.5);float c=cos(uQuad.w),s=sin(uQuad.w);vec2 q=aQ*uQuad.z;q=vec2(c*q.x-s*q.y,s*q.x+c*q.y);gl_Position=vec4((uQuad.xy+q)/uHalf,0.,1.);}`,
+`precision mediump float;uniform sampler2D uTex;uniform vec3 uTint;varying vec2 vT;void main(){vec4 t=texture2D(uTex,vT);gl_FragColor=vec4(t.rgb*uTint*t.a,t.a);}`,['aQ']);
 const qb=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,qb);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
 // the mesh: a grid over the painting
 const AW=770,AH=726,NX=62,NY=62;
@@ -93,7 +95,7 @@ function update(dt){
        S.depth=peekD(ty2)+(creepD(ty2)-peekD(ty2))*c*c+duck; if(S.phT>S.hold-.35)wide=.7;
        if(S.phT>S.hold){ if(S.spotI+1<S.spots.length){S.ph=3;S.phT=0}else rush() }}
      else {S.depth+=(-340-S.depth)*Math.min(1,dt*9);if(S.phT>.45){S.spotI++;S.ph=1;S.phT=0;nextSpot()}}
-     aL=ty2==1?-.65:.3; aR=ty2==0?-.65:.3; jaw=0; break;}
+     aL=aR=.1; jaw=0; break;}
    case 'RUSH': { tx=0;tz=.55;k=30;aL=aR=.9;jaw=.7;wide=.9;const e=1-Math.min(1,S.t/.26);S.ov=S.rushFrom*e*e; if(S.t>.26){S.ov=0;scare()} break;}
    case 'SCARE': tx=0;tz=.55;ty=.02;k=9;aL=aR=.95;jaw=1;wide=1;sc=1;lean=0; if(S.t>.95)go('RETREAT'); break;
    case 'RETREAT': tx=0;tz=0;k=1.2;jaw=.3+.25*Math.abs(Math.sin(T*14));sc=Math.max(0,1-S.t); if(S.t>1.6){go('FLOAT');S.next=9+Math.random()*8} break;
@@ -121,7 +123,7 @@ function lockScreen(){ if(['SCARE','RUSH','SUMMON'].includes(S.st))return; let t
   if(t==4){S.ov=0;S.x=(Math.random()-.5)*.6;S.z=-.2;S.ph=2;S.phT=0;S.hold=1e9;go('LURK')}
   else{S.ov=1;S.ph=1;S.phT=.55;nextSpot();S.hold=1e9;go('LURK')}}
 function unlock(){ if(S.wake){S.wake=false;if(S.st=='LURK'){rush();return}} if(S.st=='FLOAT')S.tiny=.7 }
-function nextSpot(){S.spotX=(Math.random()-.5)*(S.spots[S.spotI]>=2?.5:.7);S.hold=2.6+Math.random()*1.8;S.depth=-320}
+function nextSpot(){S.spotX=S.fixX!==undefined?S.fixX:(Math.random()-.5)*(S.spots[S.spotI]>=2?.5:.7);S.hold=2.6+Math.random()*1.8;S.depth=-320}
 const peekD=t=>t<2?-62:t==2?95:2, creepD=t=>t<2?2:t==2?135:34;
 function rush(){ if(S.spots[S.spotI]==4){S.alpha=1;S.eyeA=1;S.x=0;S.z=.55;S.ov=0;S.wake=false;scare();return}
   S.rushFrom=S.ov;S.rushRot=S.lR;go('RUSH');S.x=0;S.z=.55;S.shake=Math.max(S.shake,.3)}
@@ -131,7 +133,7 @@ function spotPose(type,d,t,sz){const yB=-H()+.02;
   else{S.lR=.07*Math.sin(t*.8);S.lU=S.spotX;S.lV=yB+d*sz}}
 
 // ---------------- draw ----------------
-let texB,texL; let ghost={u:0,v:0,r:1};
+let texB,texL,texH; let ghost={u:0,v:0,r:1};
 function rect(u,v,hw,hh){const W=Wd(),Hh=H();return[(u-hw)/W,(v-hh)/Hh,(u+hw)/W,(v+hh)/Hh]}
 function draw(){
   const T=S.time, W=Wd(), Hh=H();
@@ -167,6 +169,7 @@ function draw(){
   const bc=hex(BODIES[bodyI][1]), ec=hex(EYES[eyeI][1]); const gk=1;
   gl.uniform3f(u.uBody,bc[0]*gk,bc[1]*gk,bc[2]*gk);gl.uniform3f(u.uEye,ec[0],ec[1],ec[2]);
   gl.uniform2f(u.uAlpha,S.alpha,S.eyeA);
+  {const ty=S.spots[S.spotI];const hv=(S.ov>0&&ty!=4)?(S.st=='LURK'?1:S.ov):0;gl.uniform2f(u.uArmHide,hv,hv);}
   gl.drawElements(gl.TRIANGLES,ib.length,gl.UNSIGNED_SHORT,0);
   gl.disableVertexAttribArray(0);
   // 2) the screen
@@ -186,10 +189,25 @@ function draw(){
   q(0,rect(cu,cvv,boxHalf,boxHalf),[1,1,1],1,0,rot);
   // his eyes light the dark a little
   if(S.eo>.2){for(const e of [[323,178],[447,178]]){const ax=(e[0]-385)*sz,ay=(380-e[1])*sz;const eu=cu+cr*ax-sr*ay,ev=cvv+sr*ax+cr*ay;const er=48*sz*(1+.4*S.wide);q(2,rect(eu,ev,er*1.3,er),ec,.10*S.eyeA*S.eo*(1+S.scare),0,rot)}}
+  if(S.ov>.01&&S.st!='VANISH')hands(bc);
+  gl.useProgram(fx.p);gl.bindBuffer(gl.ARRAY_BUFFER,qb);gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,st);
   if(S.flash>0)q(2,rect(0,0,W*2.6,Hh*2.6),ec,.16*S.flash);
   gl.disableVertexAttribArray(0);
   const fo=(380-200)*sz; ghost={u:cu-sr*fo,v:cvv+cr*fo,r:300*sz,rot};
 }
+function hands(bc){const type=S.spots[S.spotI];if(type==4)return;
+  const lsz=(.82-.1*.9)/700*1.3, W=Wd(), Hh=H();
+  const reveal=S.st=='LURK'?Math.max(0,Math.min(1.15,(S.depth+320)/(peekD(type)+320))):S.ov*S.ov; if(reveal<=.01)return;
+  const hs=118*lsz*1.45; let nx,ny,rot; if(type==0){nx=1;ny=0;rot=-Math.PI/2}else if(type==1){nx=-1;ny=0;rot=Math.PI/2}else if(type==2){nx=0;ny=-1;rot=Math.PI}else{nx=0;ny=1;rot=0}
+  const yB=-Hh+.02;
+  gl.useProgram(hp.p);gl.bindBuffer(gl.ARRAY_BUFFER,qb);gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
+  gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,texH);gl.uniform1i(hp.u.uTex,0);gl.uniform2f(hp.u.uHalf,W,Hh);gl.uniform3f(hp.u.uTint,bc[0],bc[1],bc[2]);
+  for(let i=0;i<2;i++){const sg=i==0?-1:1;let gx,gy;
+    if(type==0){gx=-W;gy=S.lV+sg*270*lsz}else if(type==1){gx=W;gy=S.lV+sg*270*lsz}else if(type==2){gx=S.lU+sg*265*lsz;gy=Hh}else{gx=S.lU+sg*265*lsz;gy=yB}
+    const show=(.46+.05*Math.sin(S.time*2.7+i*2.1))*hs*reveal;
+    const cx=gx+nx*(show-.5*hs), cy=gy+ny*(show-.5*hs);
+    const flip=((type==0&&i==0)||(type==1&&i==1)||(type>=2&&i==1))?-1:1;
+    gl.uniform4f(hp.u.uQuad,cx,cy,.5*hs,rot);gl.uniform1f(hp.u.uFlip,flip);gl.drawArrays(gl.TRIANGLE_STRIP,0,4)}}
 // ---------------- input ----------------
 function su(e){const r=cv.getBoundingClientRect();return[((e.clientX-r.left)/r.width-.5)*2*Wd(),(.5-(e.clientY-r.top)/r.height)*2*H()]}
 let down=null;
@@ -210,7 +228,7 @@ dots('bodies',BODIES,i=>bodyI=i);dots('eyes',EYES,i=>eyeI=i);
 function resize(){const r=cv.getBoundingClientRect(),d=Math.min(2,devicePixelRatio||1);cv.width=Math.round(r.width*d);cv.height=Math.round(r.height*d)}
 addEventListener('resize',resize);
 const params=new URLSearchParams(location.search);
-Promise.all([loadTex('body.png'),loadTex('lid.png')]).then(([a,b])=>{texB=a;texL=b;resize();
+Promise.all([loadTex('body.png'),loadTex('lid.png'),loadTex('hand.png')]).then(([a,b,c])=>{texB=a;texL=b;texH=c;resize();
   if(params.has('shot')){const S0=JSON.parse(JSON.stringify(S));window.shoot=(state,t,opts)=>{Object.assign(S,JSON.parse(JSON.stringify(S0)),opts||{});if(state)go(state);for(let i=0;i<Math.round(t*60);i++)update(1/60);draw();return true};window.ready=true;return}
   let last=performance.now();(function loop(now){const dt=Math.min(.05,(now-last)/1000);last=now;update(dt);draw();requestAnimationFrame(loop)})(last)});
 </script></body></html>
