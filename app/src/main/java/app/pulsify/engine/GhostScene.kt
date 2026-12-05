@@ -261,10 +261,10 @@ class GhostScene(private val context: Context) : Creature {
         val glowK = .9f + .4f * (if (music) beatPulse else 0f) + .5f * (eyeBig - 1f) + .5f * flash
         turn()
         // the sprite box: around his middle, .9 units each way
-        lw(0f, .47f, 0f, wv)
+        lw(0f, .62f, 0f, wv)
         if (!proj(wv[0], wv[1], wv[2])) return
         val cu = pr[0]; val cv = pr[1]; val zc = pr[2]; val kB = S / zc
-        val boxHalf = .9f * kB
+        val boxHalf = .95f * kB
         // ray-marched at about screen resolution (no more: every pixel is a march)
         val need = (boxHalf * 2f * mm * .8f).toInt(); if (need > sprNeed || need < sprNeed * .45f) sprNeed = need
         P.ensureSprite(min(1024, sprNeed))
@@ -272,7 +272,7 @@ class GhostScene(private val context: Context) : Creature {
         val tx: Float; val ty: Float; val tz: Float
         if (lookT > 0f) { tx = (lookU - shU) * zc / S; ty = (lookV - shiftV() - shV) * zc / S + camH; tz = pz + .8f }
         else { tx = .5f * sin(time * .5f); ty = camH + .3f * sin(time * .37f); tz = D }
-        lw(0f, .79f, .2f, wv)
+        lw(0f, 1.06f, .2f, wv)
         val dx = tx - wv[0]; val dy = ty - wv[1]; val dz = tz - wv[2]
         // world -> local is the transpose
         var lx = M[0] * dx + M[3] * dy + M[6] * dz; var ly = M[1] * dx + M[4] * dy + M[7] * dz; var lz = M[2] * dx + M[5] * dy + M[8] * dz
@@ -320,7 +320,7 @@ class GhostScene(private val context: Context) : Creature {
         if (facing > .2f && eyeOpen > .1f) {
             val vis = ((facing - .2f) / .4f).coerceIn(0f, 1f) * eyeOpen
             for (s in floatArrayOf(.112f, -.112f)) {
-                lw(s, .79f, .23f, wv); if (!proj(wv[0], wv[1], wv[2])) continue
+                lw(s * 1.07f, 1.05f, .25f, wv); if (!proj(wv[0], wv[1], wv[2])) continue
                 val er = kB * .06f * (1f + .4f * (eyeBig - 1f))
                 P.quad(13f, pr[0], pr[1], er * 2.2f, er * 1.6f, 0f, r(eye), g(eye), b(eye), .22f * vis * (.8f + .5f * scare))
                 P.quad(13f, pr[0], 2f * vFloor - pr[1], er * 1.8f, er * 1.8f, 0f, r(eye), g(eye), b(eye), .12f * vis * exp(-py))
