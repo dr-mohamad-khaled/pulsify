@@ -24,8 +24,7 @@ val GHOST_BODIES = listOf(
     CoatInfo("Spectral", 0xFF8FD3FF.toInt(), 0xFF3FA8FF.toInt()), CoatInfo("Wraith", 0xFFC9A8FF.toInt(), 0xFF8A4DFF.toInt()),
     CoatInfo("Ash", 0xFFB4B4BE.toInt(), 0xFF6E6E80.toInt()), CoatInfo("Blood", 0xFFFF9A9A.toInt(), 0xFFFF3344.toInt()),
 )
-val GHOST_EYES = listOf("Ember" to 0xFFFF7A1A.toInt(), "Toxic" to 0xFF7CFF2E.toInt(), "Ice" to 0xFF4FD8FF.toInt(),
-    "Blood" to 0xFFFF2233.toInt(), "Void" to 0xFFB05CFF.toInt(), "Gold" to 0xFFFFC94A.toInt())
+val GHOST_EYES = listOf("Blood" to 0xFFFF2233.toInt(), "Ember" to 0xFFFF7A1A.toInt(), "Toxic" to 0xFF7CFF2E.toInt(), "Ice" to 0xFF4FD8FF.toInt(), "Void" to 0xFFB05CFF.toInt(), "Gold" to 0xFFFFC94A.toInt())
 
 /**
  * Boo: a ghost on a black mirror floor whose one aim in life is to make you jump.

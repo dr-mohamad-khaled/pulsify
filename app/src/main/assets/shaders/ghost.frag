@@ -17,8 +17,8 @@ uniform vec3 uRim;
 uniform vec3 uEye;
 uniform float uAlpha;
 
-const vec3 EYE_L = vec3(.112, .79, .205);
-const vec3 EYE_R = vec3(-.112, .79, .205);
+const vec3 EYE_L = vec3(.106, .78, .19);
+const vec3 EYE_R = vec3(-.106, .78, .19);
 const vec3 MOUTH = vec3(0., .60, .262);
 
 float smin(float a, float b, float k) { float h = clamp(.5 + .5 * (b - a) / k, 0., 1.); return mix(b, a, h) - k * h * (1. - h); }
@@ -35,11 +35,13 @@ float sdRC(vec3 p, vec3 a, vec3 b, float r1, float r2) {
 vec2 rot(vec2 v, float a) { float c = cos(a), s = sin(a); return vec2(c * v.x - s * v.y, s * v.x + c * v.y); }
 
 // the eye socket, slanted down towards the nose: that slant is the whole evil look
+// sharp: a straight top edge driven down hard towards the nose, a pointed outer corner, a curved bottom
 float socket(vec3 p, float s) {
-    vec3 e = p - vec3(s * .112, .795, .228);
-    e.xy = rot(e.xy, s * .42);
-    e.y -= 1.1 * e.x * e.x * s * 0.;
-    return sdEll(e, vec3(.088, .05, .075));
+    vec3 e = p - vec3(s * .108, .79, .228);
+    float d = sdEll(e, vec3(.092, .062, .075));
+    float top = dot(e.xy, normalize(vec2(s * .62, 1.))) - .012;
+    float bot = dot(e.xy, normalize(vec2(s * .38, -1.))) - .04;
+    return max(max(d, top), bot);
 }
 // the grin: a cut that curls up at the corners; open, it drops into a mouth
 float mouthCut(vec3 p, float open) {
@@ -75,11 +77,11 @@ vec2 map(vec3 p) {
     for (int i = 0; i < 2; i++) {
         float s = i == 0 ? 1. : -1.;
         float a = i == 0 ? uPose.x : uPose.y;
-        float ph = -.8 + .95 * a + .06 * sin(t * 2.3 + s);
+        float ph = -.5 + .85 * a + .06 * sin(t * 2.3 + s);
         vec3 sh = vec3(s * .235, .55, -.01);
         vec3 dir = normalize(vec3(s * cos(ph), sin(ph), .18));
-        vec3 tip = sh + dir * .27 + vec3(0., .015 * sin(t * 3.1 + s * 2.), 0.);
-        d = smin(d, sdRC(p, sh, tip, .088, .03), .075);
+        vec3 tip = sh + dir * .31 + vec3(0., .015 * sin(t * 3.1 + s * 2.), 0.);
+        d = smin(d, sdRC(p, sh, tip, .092, .036), .08);
     }
     // the face
     float open = uPose.z;
@@ -87,28 +89,30 @@ vec2 map(vec3 p) {
     for (int i = 0; i < 2; i++) {
         float s = i == 0 ? 1. : -1.;
         // a heavy brow over each eye, pressing down on it
-        vec3 b0 = vec3(s * .045, .835, .262), b1 = vec3(s * .165, .868, .215);
-        br = smin(i == 0 ? 1. : br, sdRC(p, b0, b1, .022, .012), .02);
+        vec3 b0 = vec3(s * .035, .812, .268), b1 = vec3(s * .17, .875, .215);
+        br = smin(i == 0 ? 1. : br, sdRC(p, b0, b1, .02, .007), .02);
     }
-    d = smin(d, br, .035);
-    d = smax(d, -socket(p, 1.), .022);
-    d = smax(d, -socket(p, -1.), .022);
+    d = smin(d, br, .045);
+    d = smax(d, -socket(p, 1.), .009);
+    d = smax(d, -socket(p, -1.), .009);
     // a deep nose-crease between the brows
     d = smax(d, -sdRC(p, vec3(0., .80, .29), vec3(0., .86, .28), .012, .006), .02);
     d = smax(d, -mouthCut(p, open), .016);
     vec2 r = vec2(d, 0.);
     // the eyes, sunk in the sockets
-    float eb = .052 * uPose2.x;
+    float eb = .036 * uPose2.x;
     float de = min(length(p - EYE_L) - eb, length(p - EYE_R) - eb);
     if (de < r.x) r = vec2(de, 1.);
-    // fangs: two long ones from the upper lip, over the bottom lip even when the mouth is shut
+    // fangs: grow out of the upper lip (their roots are buried in it), hang over the bottom lip
     for (int i = 0; i < 2; i++) {
         float s = i == 0 ? 1. : -1.;
-        float x = s * .062;
-        float top = MOUTH.y + 2.4 * x * x + .006;
-        vec3 a = vec3(x, top, .262 - 1.2 * x * x), b = vec3(x * 1.05, top - .05 - .035 * open, .262 - 1.2 * x * x + .006);
-        float dt = sdRC(p, a, b, .013, .0015);
-        if (dt < r.x) r = vec2(dt, 2.);
+        float x = s * .058;
+        float lip = MOUTH.y + 2.4 * x * x - .045 * open + .013 + .075 * open;     // the upper edge of the cut
+        float zs = MOUTH.z - 1.25 * x * x;
+        vec3 a = vec3(x, lip + .01, zs - .004), b = vec3(x * 1.04, lip - .042 - .018 * open, zs + .018 - .012 * open);
+        float dt = sdRC(p, a, b, .0135, .0015);
+        if (dt < r.x - .002) r.y = 2.;
+        r.x = smin(r.x, dt, .006);
     }
     return r;
 }
@@ -153,25 +157,17 @@ void main() {
         float dif = clamp(dot(n, L) * .5 + .5, 0., 1.);
         col = vec3(.93, .9, .84) * (.35 + .75 * dif) + uEye * .25 * open;
     } else if (h.y > .5) {
-        // an eye: a glowing iris with a slit pupil that turns to look, under a lid that closes when he sleeps
+        // an eye: a burning orb, white-hot in the middle, turned to where he looks
         vec3 c = p.x > 0. ? EYE_L : EYE_R;
         vec3 e = normalize(p - c);
-        vec3 lk = normalize(uLook);
-        vec3 rt = normalize(cross(vec3(0., 1., 0.), lk)); vec3 up = cross(lk, rt);
-        float ca = dot(e, lk); float ex = dot(e, rt), ey = dot(e, up);
-        float iris = smoothstep(.28, .36, ca);
-        float hot = smoothstep(.55, 1., ca);
-        vec3 ic = mix(uEye * .9, mix(uEye, vec3(1., .97, .85), .55), hot);
-        // fine streaks around the pupil
-        float ang = atan(ey, ex);
-        ic *= .82 + .18 * sin(ang * 26.) * smoothstep(.4, .8, ca);
-        float pw = .075 * (1. - .45 * scare) + .03 * (1. - uPose2.x);
-        float pupil = (1. - smoothstep(pw, pw + .025, abs(ex))) * smoothstep(.28, .42, ca);
-        col = mix(uEye * .06, ic * 1.35, iris);
-        col = mix(col, vec3(.01, 0., .01), pupil);
+        float ca = dot(e, normalize(uLook));
+        float core = smoothstep(.55, .97, ca);
+        float scareK = 1. + .6 * scare;
+        col = uEye * (.04 + 1.5 * smoothstep(.15, .9, ca)) * scareK;
+        col = mix(col, mix(uEye, vec3(1., .95, .9), .6) * 1.5, core * core * core);
         // the wet glint
         vec3 gl = normalize(vec3(-.35, .5, .8));
-        col += vec3(1.) * pow(clamp(dot(reflect(rd, n), gl), 0., 1.), 60.) * .9;
+        col += vec3(1.) * pow(clamp(dot(reflect(rd, n), gl), 0., 1.), 80.) * .5;
         // the lid: comes down over the eye; it is the sheet itself, dark in the socket
         float s = p.x > 0. ? 1. : -1.;
         vec2 q = rot((p - c).xy, s * .42);
@@ -195,9 +191,9 @@ void main() {
         // in the sockets and the mouth: shadow, then their glow
         float inS = 1. - smoothstep(-.004, .012, min(socket(p, 1.), socket(p, -1.)));
         float inM = 1. - smoothstep(-.004, .01, mouthCut(p, open));
-        col *= 1. - .75 * inS;
-        float eg = exp(-length(p - EYE_L) * 16.) + exp(-length(p - EYE_R) * 16.);
-        col += uEye * eg * (.25 + .7 * eo) * (1. + scare);
+        col = mix(col, uBody * .05 + vec3(.02, 0., .01), inS * .92);
+        float eg = exp(-length(p - EYE_L) * 22.) + exp(-length(p - EYE_R) * 22.);
+        col += uEye * eg * (.2 + .6 * eo) * (1. + .5 * scare) * (1. - .4 * inS);
         if (inM > 0.) {
             // a dark throat, lit from deep inside by the same fire as his eyes
             vec2 mq = (p - MOUTH).xy; mq.y -= 2.4 * mq.x * mq.x;
